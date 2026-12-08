@@ -44,11 +44,12 @@ Usage
 
     python -m tools.lfw_calibration download   [--work-dir PATH] [--refresh]
                                                [--kaggle-token-file PATH]
-    python -m tools.lfw_calibration verify     [--work-dir PATH]
+    python -m tools.lfw_calibration verify     [--work-dir PATH] [--variant V]
     python -m tools.lfw_calibration calibrate  [--work-dir PATH] [--keep]
                                                [--apply-config PATH]
                                                [--shipped-threshold TAU]
                                                [--model-id ID]
+                                               [--variant V]
                                                [--kaggle-token-file PATH]
     python -m tools.lfw_calibration clean      [--work-dir PATH]
 
@@ -75,7 +76,12 @@ from typing import Any, Callable, ContextManager, Iterable, Mapping, Optional, S
 
 import numpy as np
 
-from app.config import RECOGNITION_MIN_SIMILARITY
+from app.config import (
+    PREPROCESS_DEFAULT,
+    PREPROCESS_VARIANTS,
+    RECOGNITION_MIN_SIMILARITY,
+    preprocessing_version,
+)
 
 #: Kaggle dataset that mirrors the official LFW corpus (images and pairs.txt).
 KAGGLE_DATASET = "atulanandjha/lfwpeople"
@@ -88,8 +94,21 @@ PAIRS_NAME = "pairs.txt"
 KAGGLE_IMAGES_DIR = "lfw_funneled"
 #: Canonical directory the extracted tree is normalised to, relative to the work dir.
 IMAGES_DIR = "lfw"
-#: Embedding cache file inside the work directory.
+#: Embedding cache file of the baseline variant (``none``) inside the work
+#: directory. The recorded baseline cache stays valid under this name.
 CACHE_NAME = "embeddings.json"
+
+
+def cache_name(variant: str = PREPROCESS_DEFAULT) -> str:
+    """Embedding-cache file of *variant* inside the work directory.
+
+    ``none`` keeps :data:`CACHE_NAME` so the recorded baseline cache is reused;
+    every other variant gets its own file, so one variant's vectors can never be
+    read by another.
+    """
+    if variant == PREPROCESS_DEFAULT:
+        return CACHE_NAME
+    return f"embeddings-{variant}.json"
 
 #: Repository root (``backend/faces/tools`` is three levels below it).
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -119,7 +138,9 @@ ACCEPTANCE_FLOOR = 0.90
 #: Model pack the service loads; part of the embedding cache identity.
 DEFAULT_MODEL_ID = "buffalo_l"
 #: Bump when the embedding pipeline changes, so stale vectors are not reused.
-PREPROCESSING_VERSION = "analyze-largest-face-v1"
+#: Kept as the baseline variant's identity; per-variant runs use
+#: :func:`app.config.preprocessing_version`.
+PREPROCESSING_VERSION = preprocessing_version(PREPROCESS_DEFAULT)
 #: Similarity recorded for a pair whose image yielded no face. It is below any
 #: swept threshold, so such a pair counts as a non-match for both pair kinds.
 UNDETECTED_SIMILARITY = -1.0
@@ -630,11 +651,12 @@ class LazyEngine:
         return engine
 
 
-def default_engine_factory() -> Any:
-    """Build the production engine; the heavy imports stay lazy."""
+def default_engine_factory(variant: str = PREPROCESS_DEFAULT) -> Any:
+    """Build the production engine for *variant*; the heavy imports stay lazy."""
+    from app.config import FaceSettings
     from app.engine import FaceEngine
 
-    return FaceEngine()
+    return FaceEngine(settings=FaceSettings(preprocess=variant))
 
 
 def largest_face_embedding(faces: Sequence[Mapping[str, Any]]) -> Optional[np.ndarray]:
@@ -945,7 +967,7 @@ def run_download(
     return 0
 
 
-def run_verify(work_dir: Path) -> int:
+def run_verify(work_dir: Path, variant: str = PREPROCESS_DEFAULT) -> int:
     """Validate a prepared work directory without scoring anything."""
     pairs_file = work_dir / PAIRS_NAME
     if not pairs_file.is_file():
@@ -961,7 +983,9 @@ def run_verify(work_dir: Path) -> int:
     print(
         f"pairs: {len(pairs)} ({same} same-person, {len(pairs) - same} "
         f"different-person) in {FOLD_COUNT} folds of {PAIRS_PER_FOLD}\n"
-        f"images: {dataset.images}"
+        f"images: {dataset.images}\n"
+        f"variant: {variant} ({preprocessing_version(variant)}; "
+        f"cache {cache_name(variant)})"
     )
     return 0
 
@@ -987,6 +1011,7 @@ def run_calibrate(
     shipped_threshold: float,
     keep: bool,
     apply_config: Optional[Path],
+    variant: str = PREPROCESS_DEFAULT,
     log: Callable[[str], None] = print,
 ) -> int:
     """Score the protocol, sweep the threshold and enforce the acceptance floor."""
@@ -996,8 +1021,14 @@ def run_calibrate(
             f"dataset: {dataset.images} images, {len(dataset.pairs)} pairs in "
             f"{FOLD_COUNT} folds"
         )
+        log(
+            f"variant: {variant} ({preprocessing_version(variant)}; "
+            f"cache {cache_name(variant)})"
+        )
         cache = EmbeddingCache(
-            work_dir / CACHE_NAME, engine.model_id, PREPROCESSING_VERSION
+            work_dir / cache_name(variant),
+            engine.model_id,
+            preprocessing_version(variant),
         )
         embeddings = embed_images(dataset, cache, engine, log=log)
         scores = fold_scores(dataset.pairs, embeddings)
@@ -1043,6 +1074,248 @@ def run_calibrate(
 
 
 # ---------------------------------------------------------------------------
+# Paired comparison of two preprocessing variants (design D5)
+# ---------------------------------------------------------------------------
+
+#: Default bootstrap resamples of the identity-resampled accuracy difference.
+COMPARE_RUNS = 2000
+#: Default seed of the bootstrap; a fixed seed makes the CI reproducible.
+COMPARE_SEED = 17
+
+
+@dataclass(frozen=True)
+class ComparisonResult:
+    """Paired McNemar + identity-bootstrap comparison of two variants."""
+
+    threshold: float
+    pairs: int
+    baseline_accuracy: float
+    candidate_accuracy: float
+    both_correct: int
+    baseline_only: int
+    candidate_only: int
+    both_wrong: int
+    p_value: float
+    ci_low: float
+    ci_high: float
+    runs: int
+    seed: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "threshold": self.threshold,
+            "pairs": self.pairs,
+            "baselineAccuracy": self.baseline_accuracy,
+            "candidateAccuracy": self.candidate_accuracy,
+            "contingency": {
+                "bothCorrect": self.both_correct,
+                "baselineOnly": self.baseline_only,
+                "candidateOnly": self.candidate_only,
+                "bothWrong": self.both_wrong,
+            },
+            "mcnemarP": self.p_value,
+            "accuracyDifferenceCI": {"low": self.ci_low, "high": self.ci_high},
+            "runs": self.runs,
+            "seed": self.seed,
+        }
+
+
+def pair_identity(pair: Pair) -> str:
+    """Identity a pair belongs to: its left image's identity folder.
+
+    Same-person pairs bind two images of that identity, so resampling
+    identities (not pairs) keeps a person's photos together.
+    """
+    parts = PurePosixPath(pair.left).parts
+    return parts[1] if len(parts) >= 3 else pair.left
+
+
+def _correct(similarity: float, same: bool, threshold: float) -> bool:
+    return similarity >= threshold if same else similarity < threshold
+
+
+def cached_embeddings(
+    work_dir: Path,
+    pairs: Sequence[Pair],
+    *,
+    model_id: str = DEFAULT_MODEL_ID,
+    variant: str = PREPROCESS_DEFAULT,
+) -> dict[str, Optional[np.ndarray]]:
+    """Embeddings of every pair image, read from *variant*'s cache only."""
+    cache = EmbeddingCache(
+        work_dir / cache_name(variant), model_id, preprocessing_version(variant)
+    )
+    embeddings: dict[str, Optional[np.ndarray]] = {}
+    for name in distinct_pair_images(pairs):
+        path = work_dir / name
+        if not path.is_file():
+            raise CalibrationError(f"image {name} is missing from {work_dir}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not cache.has(digest):
+            raise CalibrationError(
+                f"image {name} is not in the {variant} embedding cache; run "
+                f"calibrate --variant {variant} --keep first"
+            )
+        cached = cache.get(digest)
+        embeddings[name] = None if cached is None else np.asarray(cached, dtype=float)
+    return embeddings
+
+
+def mcnemar_exact(baseline_only: int, candidate_only: int) -> float:
+    """Exact two-sided McNemar p-value on the discordant cells."""
+    from scipy.stats import binomtest
+
+    discordant = baseline_only + candidate_only
+    if discordant == 0:
+        return 1.0
+    return float(binomtest(min(baseline_only, candidate_only), discordant, 0.5).pvalue)
+
+
+def bootstrap_accuracy_difference(
+    baseline_correct: Sequence[bool],
+    candidate_correct: Sequence[bool],
+    identities: Sequence[str],
+    *,
+    runs: int = COMPARE_RUNS,
+    seed: int = COMPARE_SEED,
+) -> tuple[float, float]:
+    """95% percentile CI of the accuracy difference, resampling identities."""
+    grouped: dict[str, list[int]] = {}
+    for index, identity in enumerate(identities):
+        grouped.setdefault(identity, []).append(index)
+    keys = sorted(grouped)
+    if not keys or runs <= 0:
+        return 0.0, 0.0
+    indices = [np.asarray(grouped[key], dtype=int) for key in keys]
+    rng = np.random.default_rng(seed)
+    baseline = np.asarray(baseline_correct, dtype=float)
+    candidate = np.asarray(candidate_correct, dtype=float)
+    differences = np.empty(runs, dtype=float)
+    for run in range(runs):
+        picks = rng.integers(0, len(keys), size=len(keys))
+        selected = np.concatenate([indices[pick] for pick in picks])
+        differences[run] = candidate[selected].mean() - baseline[selected].mean()
+    low, high = np.percentile(differences, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def compare_variants(
+    pairs: Sequence[Pair],
+    baseline_embeddings: Mapping[str, Optional[np.ndarray]],
+    candidate_embeddings: Mapping[str, Optional[np.ndarray]],
+    *,
+    threshold: float = RECOGNITION_MIN_SIMILARITY,
+    runs: int = COMPARE_RUNS,
+    seed: int = COMPARE_SEED,
+) -> ComparisonResult:
+    """Paired comparison of two pipelines on the same pair set at *threshold*."""
+    baseline_correct: list[bool] = []
+    candidate_correct: list[bool] = []
+    for pair in pairs:
+        baseline_correct.append(
+            _correct(pair_similarity(pair, baseline_embeddings), pair.same, threshold)
+        )
+        candidate_correct.append(
+            _correct(pair_similarity(pair, candidate_embeddings), pair.same, threshold)
+        )
+    both_correct = sum(1 for b, c in zip(baseline_correct, candidate_correct) if b and c)
+    baseline_only = sum(1 for b, c in zip(baseline_correct, candidate_correct) if b and not c)
+    candidate_only = sum(1 for b, c in zip(baseline_correct, candidate_correct) if c and not b)
+    both_wrong = sum(1 for b, c in zip(baseline_correct, candidate_correct) if not b and not c)
+    total = len(pairs)
+    low, high = bootstrap_accuracy_difference(
+        baseline_correct,
+        candidate_correct,
+        [pair_identity(pair) for pair in pairs],
+        runs=runs,
+        seed=seed,
+    )
+    return ComparisonResult(
+        threshold=threshold,
+        pairs=total,
+        baseline_accuracy=sum(baseline_correct) / total if total else 0.0,
+        candidate_accuracy=sum(candidate_correct) / total if total else 0.0,
+        both_correct=both_correct,
+        baseline_only=baseline_only,
+        candidate_only=candidate_only,
+        both_wrong=both_wrong,
+        p_value=mcnemar_exact(baseline_only, candidate_only),
+        ci_low=low,
+        ci_high=high,
+        runs=runs,
+        seed=seed,
+    )
+
+
+def format_comparison(result: ComparisonResult, baseline: str, candidate: str) -> str:
+    """The comparison as an aligned report."""
+    rows = [
+        ("threshold", f"{result.threshold:g}"),
+        ("pairs", str(result.pairs)),
+        (f"{baseline} accuracy", f"{result.baseline_accuracy:.4f}"),
+        (f"{candidate} accuracy", f"{result.candidate_accuracy:.4f}"),
+        ("both correct", str(result.both_correct)),
+        (f"only {baseline}", str(result.baseline_only)),
+        (f"only {candidate}", str(result.candidate_only)),
+        ("both wrong", str(result.both_wrong)),
+        ("McNemar exact p", f"{result.p_value:.6f}"),
+        (
+            "accuracy difference 95% CI",
+            f"[{result.ci_low:+.4f}, {result.ci_high:+.4f}] "
+            f"({result.runs} identity-resampled runs, seed {result.seed})",
+        ),
+    ]
+    width = max(len(name) for name, _ in rows)
+    return "\n".join(f"{name:<{width}}  {value}" for name, value in rows)
+
+
+def run_compare(
+    work_dir: Path,
+    *,
+    baseline: str,
+    candidate: str,
+    threshold: float,
+    runs: int,
+    seed: int,
+    model_id: str,
+    json_out: Optional[Path],
+    log: Callable[[str], None] = print,
+) -> int:
+    """Paired-compare two variants already cached in *work_dir*."""
+    if runs < 1:
+        print("compare failed: --runs must be at least 1", file=sys.stderr)
+        return 1
+    pairs_file = work_dir / PAIRS_NAME
+    if not pairs_file.is_file():
+        print(f"compare failed: {pairs_file} is missing", file=sys.stderr)
+        return 1
+    try:
+        pairs = parse_pairs(pairs_file.read_text(encoding="utf-8", errors="replace"))
+        verify_dataset(work_dir, pairs)
+        baseline_embeddings = cached_embeddings(
+            work_dir, pairs, model_id=model_id, variant=baseline
+        )
+        candidate_embeddings = cached_embeddings(
+            work_dir, pairs, model_id=model_id, variant=candidate
+        )
+    except CalibrationError as exc:
+        print(f"compare failed: {exc}", file=sys.stderr)
+        return 1
+    result = compare_variants(
+        pairs,
+        baseline_embeddings,
+        candidate_embeddings,
+        threshold=threshold,
+        runs=runs,
+        seed=seed,
+    )
+    log(format_comparison(result, baseline, candidate))
+    if json_out is not None:
+        json_out.write_text(json.dumps(result.as_dict(), indent=2), encoding="utf-8")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1055,6 +1328,19 @@ def _add_token_argument(parser: argparse.ArgumentParser) -> None:
         help=(
             "Kaggle access token file (default: $KAGGLE_API_TOKEN, then "
             f"{DEFAULT_TOKEN_FILE})"
+        ),
+    )
+
+
+def _add_variant_argument(parser: argparse.ArgumentParser) -> None:
+    """Register the preprocessing-variant selector on a scoring subcommand."""
+    parser.add_argument(
+        "--variant",
+        choices=PREPROCESS_VARIANTS,
+        default=PREPROCESS_DEFAULT,
+        help=(
+            "preprocessing variant scored through the engine "
+            f"(default: {PREPROCESS_DEFAULT})"
         ),
     )
 
@@ -1083,12 +1369,14 @@ def build_parser() -> argparse.ArgumentParser:
         "verify", help="validate a prepared work directory without scoring"
     )
     verify.add_argument("--work-dir", help="dataset work directory (or LFW_WORK_DIR)")
+    _add_variant_argument(verify)
 
     calibrate = subcommands.add_parser(
         "calibrate",
         help="score the LFW protocol, sweep the threshold and enforce the floor",
     )
     calibrate.add_argument("--work-dir", help="dataset work directory (or LFW_WORK_DIR)")
+    _add_variant_argument(calibrate)
     calibrate.add_argument(
         "--keep", action="store_true", help="keep the work directory after success"
     )
@@ -1111,6 +1399,48 @@ def build_parser() -> argparse.ArgumentParser:
     calibrate.add_argument(
         "--quiet", action="store_true", help="only print failures"
     )
+
+    compare = subcommands.add_parser(
+        "compare",
+        help="paired McNemar + identity-bootstrap comparison of two variants",
+    )
+    compare.add_argument("--work-dir", help="dataset work directory (or LFW_WORK_DIR)")
+    compare.add_argument(
+        "--baseline",
+        choices=PREPROCESS_VARIANTS,
+        default=PREPROCESS_DEFAULT,
+        help=f"variant compared against (default: {PREPROCESS_DEFAULT})",
+    )
+    compare.add_argument(
+        "--candidate",
+        choices=PREPROCESS_VARIANTS,
+        required=True,
+        help="variant under evaluation",
+    )
+    compare.add_argument(
+        "--shipped-threshold",
+        type=float,
+        help="threshold the pair decisions are scored at (default: app config value)",
+    )
+    compare.add_argument(
+        "--runs",
+        type=int,
+        default=COMPARE_RUNS,
+        help=f"bootstrap resamples over identities (default: {COMPARE_RUNS})",
+    )
+    compare.add_argument(
+        "--seed",
+        type=int,
+        default=COMPARE_SEED,
+        help=f"bootstrap seed (default: {COMPARE_SEED})",
+    )
+    compare.add_argument(
+        "--model-id",
+        default=DEFAULT_MODEL_ID,
+        help=f"model pack id used in the cache key (default: {DEFAULT_MODEL_ID})",
+    )
+    compare.add_argument("--json-out", help="write the comparison as JSON")
+    compare.add_argument("--quiet", action="store_true", help="only print failures")
 
     clean = subcommands.add_parser("clean", help="remove a retained work directory")
     clean.add_argument("--work-dir", help="dataset work directory (or LFW_WORK_DIR)")
@@ -1143,10 +1473,32 @@ def main(
     if arguments.command == "download":
         return run_download(work_dir, downloader, refresh=arguments.refresh)
     if arguments.command == "verify":
-        return run_verify(work_dir)
+        return run_verify(work_dir, variant=arguments.variant)
+    if arguments.command == "compare":
+        log = (lambda _message: None) if arguments.quiet else print
+        return run_compare(
+            work_dir,
+            baseline=arguments.baseline,
+            candidate=arguments.candidate,
+            threshold=(
+                arguments.shipped_threshold
+                if arguments.shipped_threshold is not None
+                else float(RECOGNITION_MIN_SIMILARITY)
+            ),
+            runs=arguments.runs,
+            seed=arguments.seed,
+            model_id=arguments.model_id,
+            json_out=(
+                Path(arguments.json_out).expanduser()
+                if arguments.json_out
+                else None
+            ),
+            log=log,
+        )
     if arguments.command == "calibrate":
         engine = LazyEngine(
-            engine_factory or default_engine_factory, arguments.model_id
+            engine_factory or (lambda: default_engine_factory(arguments.variant)),
+            arguments.model_id,
         )
         log = (lambda _message: None) if arguments.quiet else print
         return run_calibrate(
@@ -1164,6 +1516,7 @@ def main(
                 if arguments.apply_config
                 else None
             ),
+            variant=arguments.variant,
             log=log,
         )
     raise CalibrationError(f"unknown command {arguments.command!r}")

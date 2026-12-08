@@ -387,8 +387,17 @@ def label_faces(
     images: Sequence[LabelledImage],
     edges: Sequence[tuple[int, int, float]],
     config: ClusterConfig = ClusterConfig(),
+    *,
+    qualities: Optional[Sequence[float]] = None,
+    quality_gate: bool = False,
+    quality_floor: Optional[float] = None,
 ) -> list[int]:
-    """Let the service's own labeller turn the graph into person labels."""
+    """Let the service's own labeller turn the graph into person labels.
+
+    ``qualities``/``quality_gate``/``quality_floor`` are forwarded to the
+    service's gate: with the gate on, a below-floor face may join a person but
+    cannot found one, anchor a leftover or support a merge.
+    """
     from app.engine import FaceEngine
 
     count = len(images)
@@ -398,6 +407,9 @@ def label_faces(
         [True] * count,
         max(2, int(config.min_cluster_size)),
         photo_ids=list(range(count)),
+        qualities=qualities,
+        quality_gate=quality_gate,
+        quality_floor=quality_floor,
         algorithm=config.algorithm,
         core_similarity=config.core_similarity,
         core_neighbours=config.core_neighbours,
@@ -611,10 +623,20 @@ def evaluate(
     *,
     graph: GraphConfig = GraphConfig(),
     cluster: ClusterConfig = ClusterConfig(),
+    qualities: Optional[Sequence[float]] = None,
+    quality_gate: bool = False,
+    quality_floor: Optional[float] = None,
 ) -> ClusteringScore:
     """Build the graph, label it with the service and score the result."""
     edges = build_edges(vectors, [image.photo for image in images], graph)
-    labels = label_faces(images, edges, cluster)
+    labels = label_faces(
+        images,
+        edges,
+        cluster,
+        qualities=qualities,
+        quality_gate=quality_gate,
+        quality_floor=quality_floor,
+    )
     return score_labels(
         labels,
         [image.identity for image in images],

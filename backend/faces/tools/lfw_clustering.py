@@ -37,6 +37,8 @@ command on the same work directory embeds nothing.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import shutil
 import sys
@@ -46,7 +48,14 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 import numpy as np
 
-from app.config import CLUSTER_ALGO, CLUSTER_MIN_SIMILARITY
+from app.config import (
+    CLUSTER_ALGO,
+    CLUSTER_MIN_SIMILARITY,
+    PREPROCESS_DEFAULT,
+    PREPROCESS_VARIANTS,
+    QUALITY_ANCHOR_FLOOR,
+    preprocessing_version,
+)
 from tools.clustering_benchmark import (
     DEFAULT_TOP_K,
     ClusterConfig,
@@ -67,11 +76,11 @@ from tools.clustering_benchmark import (
 from tools.lfw_calibration import (
     DEFAULT_MODEL_ID,
     IMAGES_DIR,
-    PREPROCESSING_VERSION,
     CalibrationError,
     EmbeddingCache,
     LazyEngine,
     LazyKaggleOpener,
+    cache_name,
     default_engine_factory,
     prepare_dataset,
     resolve_work_dir,
@@ -105,11 +114,87 @@ def embed_dataset(
     work_dir: Path,
     engine: LazyEngine,
     *,
+    variant: str = PREPROCESS_DEFAULT,
     log: Callable[[str], None] = print,
 ) -> list[Optional[np.ndarray]]:
-    """Embed the subset once, through the shared cache inside *work_dir*."""
-    cache = EmbeddingCache(work_dir / "embeddings.json", engine.model_id, PREPROCESSING_VERSION)
+    """Embed the subset once, through the *variant*'s cache inside *work_dir*."""
+    cache = EmbeddingCache(
+        work_dir / cache_name(variant), engine.model_id, preprocessing_version(variant)
+    )
     return embed_labelled_images(images, cache, engine, log=log)
+
+
+def quality_dataset(
+    images: Sequence[LabelledImage],
+    work_dir: Path,
+    engine: LazyEngine,
+    *,
+    variant: str = PREPROCESS_DEFAULT,
+    log: Callable[[str], None] = print,
+) -> list[float]:
+    """Per-face quality of every labelled image, cached per variant.
+
+    The quality comes from the engine's own analysis (the largest face of the
+    image, as the embedding does), so the gate is A/B-ed on the same pipeline
+    that produces the vectors. A file that yields no face scores ``0.0`` and
+    can never found a person under the gate.
+    """
+    path = work_dir / f"qualities-{variant}.json"
+    version = preprocessing_version(variant)
+    stored: dict[str, float] = {}
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            # The file is only valid for the variant identity that wrote it: a
+            # version bump changes the quality algorithm, so stale scores are
+            # discarded rather than silently reused.
+            if isinstance(payload, dict) and payload.get("version") == version:
+                cached = payload.get("qualities")
+                if isinstance(cached, dict):
+                    stored = {
+                        key: float(value)
+                        for key, value in cached.items()
+                        if isinstance(value, (int, float))
+                    }
+        except (OSError, json.JSONDecodeError, ValueError):
+            stored = {}
+    qualities: list[float] = []
+    embedded = len(stored)
+    try:
+        for image in images:
+            raw = image.path.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest in stored:
+                qualities.append(stored[digest])
+                continue
+            faces = engine.get().analyze(base64.b64encode(raw).decode("ascii"))
+            best: Optional[Mapping[str, Any]] = None
+            best_area = -1.0
+            for face in faces:
+                area = float(face.get("width", 0.0)) * float(face.get("height", 0.0))
+                if area > best_area:
+                    best, best_area = face, area
+            quality = float(best.get("quality", 1.0)) if best is not None else 0.0
+            quality = min(max(quality, 0.0), 1.0)
+            stored[digest] = quality
+            qualities.append(quality)
+            embedded += 1
+            if embedded % 500 == 0:
+                # Persist as we go, like the embedding cache.
+                path.write_text(
+                    json.dumps({"version": version, "qualities": stored}),
+                    encoding="utf-8",
+                )
+                log(f"scored quality for {embedded} images")
+    finally:
+        path.write_text(
+            json.dumps({"version": version, "qualities": stored}), encoding="utf-8"
+        )
+    below = sum(1 for quality in qualities if quality < QUALITY_ANCHOR_FLOOR)
+    log(
+        f"quality: {len(qualities)} faces, {below} below the {QUALITY_ANCHOR_FLOOR:.2f} floor"
+    )
+    return qualities
 
 
 def format_sweep(scores: Sequence[ClusteringScore]) -> str:
@@ -147,6 +232,9 @@ def run_score(
     max_merge_rate: Optional[float],
     min_b3: Optional[float],
     min_integrity: Optional[float],
+    variant: str = PREPROCESS_DEFAULT,
+    quality_gate: bool = False,
+    quality_floor: Optional[float] = None,
     log: Callable[[str], None] = print,
 ) -> int:
     """Score one configuration and enforce the optional gates."""
@@ -154,8 +242,22 @@ def run_score(
         work_dir, minimum_images=minimum_images, limit_identities=limit_identities
     )
     log(f"identities: {len({image.identity for image in images})}, faces: {len(images)}")
-    vectors = embed_dataset(images, work_dir, engine, log=log)
-    score = evaluate(images, vectors, graph=graph, cluster=cluster)
+    log(f"variant: {variant} ({preprocessing_version(variant)})")
+    vectors = embed_dataset(images, work_dir, engine, variant=variant, log=log)
+    qualities = (
+        quality_dataset(images, work_dir, engine, variant=variant, log=log)
+        if quality_gate
+        else None
+    )
+    score = evaluate(
+        images,
+        vectors,
+        graph=graph,
+        cluster=cluster,
+        qualities=qualities,
+        quality_gate=quality_gate,
+        quality_floor=quality_floor,
+    )
     log("")
     log(format_score(score))
 
@@ -186,6 +288,9 @@ def run_sweep(
     limit_identities: Optional[int],
     json_out: Optional[Path],
     max_merges: Optional[int],
+    variant: str = PREPROCESS_DEFAULT,
+    quality_gate: bool = False,
+    quality_floor: Optional[float] = None,
     log: Callable[[str], None] = print,
 ) -> int:
     """Score the default grid on one embedding set and rank by merge safety.
@@ -199,7 +304,13 @@ def run_sweep(
         work_dir, minimum_images=minimum_images, limit_identities=limit_identities
     )
     log(f"identities: {len({image.identity for image in images})}, faces: {len(images)}")
-    vectors = embed_dataset(images, work_dir, engine, log=log)
+    log(f"variant: {variant} ({preprocessing_version(variant)})")
+    vectors = embed_dataset(images, work_dir, engine, variant=variant, log=log)
+    qualities = (
+        quality_dataset(images, work_dir, engine, variant=variant, log=log)
+        if quality_gate
+        else None
+    )
     photos = [image.photo for image in images]
     identities = [image.identity for image in images]
 
@@ -212,7 +323,14 @@ def run_sweep(
         if edges is None:
             edges = build_edges(vectors, photos, graph)
             edges_cache[graph.floor] = edges
-        labels = label_faces(images, edges, cluster)
+        labels = label_faces(
+            images,
+            edges,
+            cluster,
+            qualities=qualities,
+            quality_gate=quality_gate,
+            quality_floor=quality_floor,
+        )
         scores.append(
             score_labels(
                 labels,
@@ -326,9 +444,34 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sub.add_argument("--json-out", help="write the score as JSON")
         sub.add_argument("--quiet", action="store_true", help="only print failures")
+        sub.add_argument(
+            "--variant",
+            choices=PREPROCESS_VARIANTS,
+            default=PREPROCESS_DEFAULT,
+            help=(
+                "preprocessing variant scored through the engine "
+                f"(default: {PREPROCESS_DEFAULT})"
+            ),
+        )
+
+    def add_quality_gate(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--quality-gate",
+            action="store_true",
+            help="apply the quality gate to the labelling (FACES_QUALITY_GATE=on)",
+        )
+        sub.add_argument(
+            "--quality-floor",
+            type=float,
+            default=None,
+            help=(
+                f"quality floor used by the gate (default: {QUALITY_ANCHOR_FLOOR})"
+            ),
+        )
 
     score = subcommands.add_parser("score", help="score one configuration")
     add_common(score)
+    add_quality_gate(score)
     score.add_argument("--floor", type=float, default=CLUSTER_MIN_SIMILARITY)
     score.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
     score.add_argument("--algorithm", default=CLUSTER_ALGO)
@@ -338,6 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sweep = subcommands.add_parser("sweep", help="score the default grid and rank it")
     add_common(sweep)
+    add_quality_gate(sweep)
     sweep.add_argument(
         "--max-merges",
         type=int,
@@ -369,7 +513,10 @@ def main(
     downloader = opener or LazyKaggleOpener(
         getattr(arguments, "kaggle_token_file", None), environ
     )
-    engine = LazyEngine(engine_factory or default_engine_factory, DEFAULT_MODEL_ID)
+    engine = LazyEngine(
+        engine_factory or (lambda: default_engine_factory(arguments.variant)),
+        DEFAULT_MODEL_ID,
+    )
     log = (lambda _message: None) if arguments.quiet else print
     results = 1
 
@@ -395,6 +542,9 @@ def main(
                 max_merge_rate=arguments.max_merge_rate,
                 min_b3=arguments.min_b3,
                 min_integrity=arguments.min_integrity,
+                quality_gate=arguments.quality_gate,
+                quality_floor=arguments.quality_floor,
+                variant=arguments.variant,
                 **common,
             )
         elif arguments.command == "sweep":
@@ -402,6 +552,9 @@ def main(
                 work_dir,
                 engine,
                 max_merges=arguments.max_merges,
+                quality_gate=arguments.quality_gate,
+                quality_floor=arguments.quality_floor,
+                variant=arguments.variant,
                 **common,
             )
         elif arguments.command == "hard-negatives":

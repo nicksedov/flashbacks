@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import math
 import queue
 import threading
 from contextlib import contextmanager
@@ -32,6 +33,13 @@ from app.config import (
     CUDA_PROVIDERS,
     EMBEDDING_DIM,
     MIN_CLUSTERABLE_FACE_PX,
+    QUALITY_ANCHOR_FLOOR,
+    QUALITY_ROLL_SQUASH_DEG,
+    QUALITY_SHARPNESS_REFERENCE,
+    QUALITY_WEIGHT_DETECTOR,
+    QUALITY_WEIGHT_POSE,
+    QUALITY_WEIGHT_SHARPNESS,
+    QUALITY_YAW_SQUASH_DEG,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
@@ -137,6 +145,9 @@ class DeviceWorker:
     device_id: int
     selection: ProviderSelection
     analysis: Any = None
+    #: Detection-only session for the preprocessing variants (D2); lazy, so a
+    #: ``none`` deployment never loads it.
+    det_analysis: Any = None
 
 
 class FaceEngine:
@@ -154,6 +165,7 @@ class FaceEngine:
         settings: Optional[FaceSettings] = None,
         available: Optional[Sequence[str]] = None,
         analysis: Optional[Any] = None,
+        det_analysis: Optional[Any] = None,
     ) -> None:
         self._name = name
         self._settings = settings or FaceSettings.from_env()
@@ -168,6 +180,9 @@ class FaceEngine:
         # ``analysis`` injects a ready fake session (tests); the primary device
         # uses it instead of loading real weights.
         self._analysis: Any = analysis
+        # ``det_analysis`` injects the fake detection-only session used by the
+        # preprocessing variants (design D2).
+        self._det_analysis: Any = det_analysis
         self._workers: Optional[list[DeviceWorker]] = None
         self._free_workers: Optional[queue.Queue[DeviceWorker]] = None
         self._workers_lock = threading.Lock()
@@ -262,13 +277,44 @@ class FaceEngine:
             )
         return primary.analysis
 
-    def _load_analysis(self, selection: ProviderSelection) -> Any:
+    def _det_analysis_for(self, worker: DeviceWorker) -> Any:
+        """The detection-only session of *worker*, loaded on first use."""
+        if worker is self._ensure_workers()[0]:
+            return self.ensure_det_loaded()
+        if worker.det_analysis is None:
+            worker.det_analysis = self._load_analysis(
+                worker.selection, allowed_modules=["detection"]
+            )
+        return worker.det_analysis
+
+    def ensure_det_loaded(self) -> Any:
+        """Load (or return) the detection-only session of the first device.
+
+        The preprocessing variants (design D2) detect through this session and
+        embed explicitly; a ``none`` deployment never loads it.
+        """
+        primary = self._ensure_workers()[0]
+        if primary.det_analysis is None:
+            primary.det_analysis = (
+                self._det_analysis
+                if self._det_analysis is not None
+                else self._load_analysis(
+                    primary.selection, allowed_modules=["detection"]
+                )
+            )
+        return primary.det_analysis
+
+    def _load_analysis(
+        self, selection: ProviderSelection, allowed_modules: Optional[list[str]] = None
+    ) -> Any:
         # Imported lazily so the service (and its tests) do not require the
         # heavy ML dependencies until a real inference runs.
         from insightface.app import FaceAnalysis
 
         providers = list(selection.active)
         kwargs: dict[str, Any] = {"name": self._name, "providers": providers}
+        if allowed_modules is not None:
+            kwargs["allowed_modules"] = list(allowed_modules)
         if selection.device_id >= 0:
             # InsightFace's ``prepare(ctx_id=...)`` only switches CPU vs CUDA;
             # the card itself is chosen by ONNX Runtime's provider options, so
@@ -281,10 +327,11 @@ class FaceEngine:
         # ``ctx_id >= 0`` keeps InsightFace on the CUDA path; -1 uses CPU sessions.
         app.prepare(ctx_id=selection.device_id, det_size=(640, 640))
         logger.info(
-            "face models loaded: %s on %s (device %d)",
+            "face models loaded: %s on %s (device %d, modules=%s)",
             self._name,
             selection.active_provider,
             selection.device_id,
+            allowed_modules or "all",
         )
         return app
 
@@ -332,17 +379,33 @@ class FaceEngine:
         Small faces are refined from upscaled crops; their recognition forward
         passes are collected and sent through the recognizer in chunks of
         ``FACES_RECOGNITION_BATCH`` so one GPU submission covers many faces.
+
+        The default variant (``none``) keeps this InsightFace-internal path
+        byte-for-byte. The preprocessing variants (design D2) detect through a
+        detection-only session and embed every aligned crop explicitly; see
+        :meth:`_describe_faces_variant`.
         """
         img = self.decode_image(image_b64)
         with self._device() as worker:
             analysis = self._analysis_for(worker)
-            return self._describe_faces(img, analysis.get(img), analysis)
+            if self._settings.preprocess == "none":
+                return self._describe_faces(img, analysis.get(img), analysis)
+            det_analysis = self._det_analysis_for(worker)
+            return self._describe_faces_variant(
+                img,
+                det_analysis.get(img),
+                analysis,
+                det_analysis,
+                self._settings.preprocess,
+            )
 
     def _describe_faces(
         self, img: np.ndarray, faces: list[Any], analysis: Any
     ) -> list[dict[str, Any]]:
         """Return box, confidence and (refined) embedding for every detection."""
-        descriptions = [self._box_description(face) for face in faces]
+        descriptions = [
+            self._box_description(face, self._aligned_crop(img, face)) for face in faces
+        ]
 
         # Collect the refined small-face crops first: the recognizer can then be
         # called once per chunk instead of once per face.
@@ -368,44 +431,213 @@ class FaceEngine:
             self._embed_crops(analysis, refinements, descriptions)
         return descriptions
 
+    def _describe_faces_variant(
+        self,
+        img: np.ndarray,
+        faces: list[Any],
+        analysis: Any,
+        det_analysis: Any,
+        variant: str,
+    ) -> list[dict[str, Any]]:
+        """Describe detections for the non-default preprocessing variants (D2).
+
+        The detections came from the detection-only session and carry no
+        embedding: every aligned crop goes through the recognizer explicitly,
+        mirroring what InsightFace does internally, so the variant's numerics
+        are measurable code rather than library internals. ``flip-tta``
+        additionally embeds the horizontal mirror of each crop and keeps the
+        L2-normalized mean of the two vectors (H2).
+        """
+        recognizer = analysis.models["recognition"]
+        descriptions: list[dict[str, Any]] = []
+        crops: list[np.ndarray] = []
+        for face in faces:
+            aligned = self._aligned_crop(img, face)
+            descriptions.append(self._box_description(face, aligned))
+            crops.append(aligned)
+
+        features = self._embed_aligned(recognizer, crops, flip=variant == "flip-tta")
+        for description, embedding in zip(descriptions, features):
+            description["embedding"] = embedding
+
+        # Small faces are refined on the variant's own embedding path: the
+        # upscaled crop is detected (detection-only session) and re-embedded
+        # (with the variant's flip rule), never through InsightFace's ``get``.
+        refinements: list[tuple[int, np.ndarray, Any]] = []
+        for index, face in enumerate(faces):
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            if x2 - x1 >= SMALL_FACE_WIDTH:
+                continue
+            match = self._upscaled_match(img, (x1, y1, x2, y2), det_analysis)
+            if match is None:
+                continue
+            crop, candidate = match
+            refinements.append((index, crop, candidate))
+        if refinements:
+            self._embed_crops(
+                analysis, refinements, descriptions, flip=variant == "flip-tta"
+            )
+        return descriptions
+
     @staticmethod
-    def _box_description(face: Any) -> dict[str, Any]:
-        """The box and confidence of one detection, with its frame embedding."""
+    def _aligned_crop(img: np.ndarray, face: Any) -> np.ndarray:
+        """The 112 px aligned crop of a detection, or a plain box crop without landmarks."""
+        kps = getattr(face, "kps", None)
+        if kps is not None:
+            from insightface.utils import face_align
+
+            return np.asarray(face_align.norm_crop(img, landmark=np.asarray(kps, dtype=float)))
+        x1, y1, x2, y2 = (int(round(float(v))) for v in face.bbox)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(img.shape[1], x2), min(img.shape[0], y2)
+        if x2 <= x1 or y2 <= y1:
+            shape = (112, 112, img.shape[2]) if img.ndim == 3 else (112, 112)
+            return np.zeros(shape, dtype=img.dtype)
+        return np.asarray(img[y1:y2, x1:x2])
+
+    @staticmethod
+    def _face_quality(
+        aligned_crop: np.ndarray,
+        kps: Any,
+        det_score: float,
+        width: float,
+    ) -> float:
+        """Composite quality score in ``[0, 1]`` for one face (design D3).
+
+        * **sharpness** — variance of the Laplacian of the gray aligned crop,
+          squashed by ``QUALITY_SHARPNESS_REFERENCE``;
+        * **pose** — yaw estimated from the nose tip's offset along the eye
+          line (normalized by the inter-ocular distance) and roll from the eye
+          line, each squashed at its reference angle;
+        * **detector** — ``det_score`` as-is: the gallery calibration showed it
+          is not a usable rejector, so it carries the smallest weight.
+
+        The score is deterministic for one input and flips-invariant (every
+        term uses an absolute quantity). ``width`` (the smaller side of the
+        box) only guards against degenerate detections: sharpness is measured
+        on the fixed 112 px alignment canvas.
+        """
+        import cv2
+
+        crop = np.asarray(aligned_crop)
+        if crop.size == 0 or width <= 0.0:
+            return 0.0
+        # Channel mean instead of cv2.cvtColor: dtype-agnostic (cvtColor has no
+        # 64F path) and identical for the 8-bit RGB crops the pipeline produces.
+        gray = crop.mean(axis=2) if crop.ndim == 3 else crop
+        variance = float(cv2.Laplacian(gray.astype(np.float64), cv2.CV_64F).var())
+        sharpness = variance / (QUALITY_SHARPNESS_REFERENCE + variance) if variance > 0.0 else 0.0
+
+        pose = 1.0
+        if kps is not None:
+            points = np.asarray(kps, dtype=float)
+            if points.ndim == 2 and points.shape[0] >= 3:
+                left, right, nose = points[0], points[1], points[2]
+                dx, dy = float(right[0] - left[0]), float(right[1] - left[1])
+                iod = math.hypot(dx, dy)
+                if iod > 1e-6:
+                    roll = math.degrees(math.atan2(dy, dx))
+                    while roll < -90.0:
+                        roll += 180.0
+                    while roll > 90.0:
+                        roll -= 180.0
+                    eye_x, eye_y = dx / iod, dy / iod
+                    along = (
+                        (float(nose[0]) - (float(left[0]) + float(right[0])) / 2.0) * eye_x
+                        + (float(nose[1]) - (float(left[1]) + float(right[1])) / 2.0) * eye_y
+                    ) / iod
+                    yaw = math.degrees(math.atan(along))
+                    roll_term = 1.0 / (1.0 + (roll / QUALITY_ROLL_SQUASH_DEG) ** 2)
+                    yaw_term = 1.0 / (1.0 + (yaw / QUALITY_YAW_SQUASH_DEG) ** 2)
+                    pose = 0.5 * (yaw_term + roll_term)
+
+        detector = min(max(float(det_score), 0.0), 1.0)
+        if detector <= 0.0 or sharpness <= 0.0:
+            return 0.0
+        quality = (
+            sharpness**QUALITY_WEIGHT_SHARPNESS
+            * pose**QUALITY_WEIGHT_POSE
+            * detector**QUALITY_WEIGHT_DETECTOR
+        )
+        return float(min(max(quality, 0.0), 1.0))
+
+    @staticmethod
+    def _box_description(face: Any, aligned_crop: np.ndarray) -> dict[str, Any]:
+        """The box, confidence, quality and frame embedding of one detection.
+
+        ``embedding`` is empty for detection-only faces (the preprocessing
+        variants fill it from the explicit recognizer pass); in the default
+        ``none`` path it is InsightFace's own vector, untouched.
+        """
         x1, y1, x2, y2 = (float(v) for v in face.bbox)
+        embedding = getattr(face, "normed_embedding", None)
         return {
             "x": x1,
             "y": y1,
             "width": x2 - x1,
             "height": y2 - y1,
             "confidence": float(face.det_score),
-            "embedding": np.asarray(face.normed_embedding, dtype=float).tolist(),
+            "embedding": [] if embedding is None else np.asarray(embedding, dtype=float).tolist(),
+            "quality": FaceEngine._face_quality(
+                aligned_crop,
+                getattr(face, "kps", None),
+                float(face.det_score),
+                min(x2 - x1, y2 - y1),
+            ),
         }
+
+    def _embed_aligned(
+        self, recognizer: Any, crops: list[np.ndarray], flip: bool = False
+    ) -> list[list[float]]:
+        """Embed aligned crops in chunks, one recognizer pass per chunk.
+
+        With *flip* every crop is accompanied by its horizontal mirror and the
+        stored vector is the L2-normalized mean of the pair (H2).
+        """
+        batch = max(1, self._settings.recognition_batch)
+        embeddings: list[list[float]] = []
+        for start in range(0, len(crops), batch):
+            chunk = crops[start : start + batch]
+            if flip:
+                import cv2
+
+                passed: list[np.ndarray] = []
+                for crop in chunk:
+                    passed.append(crop)
+                    passed.append(np.ascontiguousarray(cv2.flip(crop, 1)))
+            else:
+                # ``get_feat`` wraps a non-list argument into a one-element list, so
+                # a stacked ndarray reaches OpenCV as a single four-dimensional
+                # image and ``blobFromImages`` rejects it. Pass the crops as a list.
+                passed = list(chunk)
+            features = _l2_normalize(np.asarray(recognizer.get_feat(passed), dtype=float))
+            if flip:
+                features = features.reshape(len(chunk), 2, -1).mean(axis=1)
+            for row in features:
+                norm = float(np.linalg.norm(row))
+                embeddings.append(
+                    [float(v) for v in row] if norm == 0.0 else [float(v) / norm for v in row]
+                )
+        return embeddings
 
     def _embed_crops(
         self,
         analysis: Any,
         refinements: list[tuple[int, np.ndarray, Any]],
         descriptions: list[dict[str, Any]],
+        flip: bool = False,
     ) -> None:
         """Embed refined crops in chunks, one recognizer pass per chunk."""
         from insightface.utils import face_align
 
         recognizer = analysis.models["recognition"]
-        batch = max(1, self._settings.recognition_batch)
-        for start in range(0, len(refinements), batch):
-            chunk = refinements[start : start + batch]
-            crops = [
-                face_align.norm_crop(crop, candidate.kps)
-                for _, crop, candidate in chunk
-            ]
-            # ``get_feat`` wraps a non-list argument into a one-element list, so
-            # a stacked ndarray reaches OpenCV as a single four-dimensional
-            # image and ``blobFromImages`` rejects it. Pass the crops as a list.
-            features = _l2_normalize(
-                np.asarray(recognizer.get_feat(crops), dtype=float)
-            )
-            for (index, _, _), embedding in zip(chunk, features):
-                descriptions[index]["embedding"] = [float(v) for v in embedding]
+        crops = [
+            np.asarray(face_align.norm_crop(crop, candidate.kps))
+            for _, crop, candidate in refinements
+        ]
+        features = self._embed_aligned(recognizer, crops, flip=flip)
+        for (index, _, _), embedding in zip(refinements, features):
+            descriptions[index]["embedding"] = embedding
 
     def _upscaled_match(
         self, img: np.ndarray, box: tuple[float, float, float, float], analysis: Any
@@ -471,13 +703,32 @@ class FaceEngine:
         img = self.decode_image(image_b64)
         with self._device() as worker:
             analysis = self._analysis_for(worker)
-            faces = analysis.get(img)
+            if self._settings.preprocess == "none":
+                faces = analysis.get(img)
+                if not faces:
+                    return []
+                face = (
+                    self._select_face(faces, box)
+                    if box is not None
+                    else self._largest_face(faces)
+                )
+                if face is None:
+                    return []
+                return self._describe_faces(img, [face], analysis)[0]["embedding"]
+            det_analysis = self._det_analysis_for(worker)
+            faces = det_analysis.get(img)
             if not faces:
                 return []
-            face = self._select_face(faces, box) if box is not None else self._largest_face(faces)
+            face = (
+                self._select_face(faces, box)
+                if box is not None
+                else self._largest_face(faces)
+            )
             if face is None:
                 return []
-            return self._describe_faces(img, [face], analysis)[0]["embedding"]
+            return self._describe_faces_variant(
+                img, [face], analysis, det_analysis, self._settings.preprocess
+            )[0]["embedding"]
 
     @classmethod
     def _select_face(cls, faces: list[Any], box: dict[str, float]) -> Optional[Any]:
@@ -599,6 +850,8 @@ class FaceEngine:
         widths: Optional[Sequence[float]] = None,
         qualities: Optional[Sequence[float]] = None,
         min_clusterable_px: Optional[float] = None,
+        quality_gate: bool = False,
+        quality_floor: Optional[float] = None,
         algorithm: Optional[str] = None,
         core_similarity: Optional[float] = None,
         core_neighbours: Optional[int] = None,
@@ -631,9 +884,16 @@ class FaceEngine:
         :meth:`_cluster_graph_v2`). ``photo_ids``/``widths``/``qualities`` are
         aligned with ``face_ids``; ``widths`` carries the smaller side of every
         box and decides the face's role (a missing array means "every face is
-        full size", which keeps an older core working), ``qualities`` is
-        reserved for quality-aware rules, and a missing ``photo_ids`` defaults
-        to one unique photo per face so an older core keeps today's behaviour.
+        full size", which keeps an older core working), and a missing
+        ``photo_ids`` defaults to one unique photo per face so an older core
+        keeps today's behaviour.
+
+        With ``quality_gate`` on (service setting ``FACES_QUALITY_GATE=on``),
+        ``qualities`` additionally raises the founding bar: a face may found a
+        person, anchor a leftover or support a merge only with a score at or
+        above ``QUALITY_ANCHOR_FLOOR`` — it may still *join* a person founded
+        by a qualifying face. With the gate off (the shipped default)
+        ``qualities`` is ignored and labels are exactly as without scores.
         """
         count = len(face_ids)
         if count == 0:
@@ -646,6 +906,29 @@ class FaceEngine:
         clusterable, may_found = _face_roles(
             _face_sizes(count, widths), min_px
         )
+        if quality_gate:
+            if qualities is None or len(qualities) != count:
+                # A gate that cannot see a score for every face would silently
+                # change the labels of whichever faces happen to be covered:
+                # warn and compute the gate-free labels instead.
+                logger.warning(
+                    "quality gate is on but qualities are %s (%s vs %d faces); "
+                    "labels are computed without the gate",
+                    "missing" if qualities is None else "misaligned",
+                    "absent" if qualities is None else len(qualities),
+                    count,
+                )
+            else:
+                # Below-floor faces keep joining rights (clusterable) but lose
+                # the founding right: graph-v1 founding/anchoring and graph-v2
+                # core selection (and thereby merge support) all read may_found.
+                floor = (
+                    QUALITY_ANCHOR_FLOOR if quality_floor is None else float(quality_floor)
+                )
+                may_found = [
+                    allowed and float(quality) >= floor
+                    for allowed, quality in zip(may_found, qualities)
+                ]
         if (algorithm or CLUSTER_ALGO) == "graph-v2":
             return FaceEngine._cluster_graph_v2(
                 face_ids,

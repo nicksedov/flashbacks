@@ -104,6 +104,56 @@ CLUSTER_SPLIT_MAX_SIMILARITY = 0.9
 CLUSTER_ALGO = "graph-v1"
 CLUSTER_ALGOS = ("graph-v1", "graph-v2")
 
+#: Embedding-preprocessing variants, selected with ``FACES_PREPROCESS``.
+#: ``none`` is byte-for-byte today's pipeline; ``manual`` is the control
+#: variant that reproduces InsightFace's internal align+recognize path
+#: explicitly; ``flip-tta`` additionally averages the embedding of the
+#: horizontally mirrored aligned crop (H2). Variants other than ``none``
+#: produce different vectors, which is why the cache identity
+#: (``preprocessing_version``) is variant-derived.
+PREPROCESS_VARIANTS = ("none", "manual", "flip-tta")
+PREPROCESS_DEFAULT = "none"
+
+#: Preprocessing-identity strings for the embedding cache. ``none`` keeps the
+#: recorded baseline key so cached vectors stay valid; every other variant
+#: gets its own version so a variant run can never reuse another's vectors.
+PREPROCESSING_VERSIONS = {
+    "none": "analyze-largest-face-v1",
+    "manual": "manual-align-v2",
+    "flip-tta": "flip-tta-v2",
+}
+
+#: Quality-gating of clustering, selected with ``FACES_QUALITY_GATE``. With
+#: ``off`` (the shipped default) quality scores never change labels.
+QUALITY_GATE_VARIANTS = ("off", "on")
+QUALITY_GATE_DEFAULT = "off"
+
+#: Reference scale of the Laplacian-variance sharpness term: the raw variance
+#: of a sharp aligned crop is squashed to ``v / (v0 + v)``, so a crop at the
+#: reference scale scores 0.5. Initial value, re-fitted against a synthetic
+#: blur ladder during the preprocessing A/B (recorded in
+#: docs/faces/preprocessing-ab.md).
+QUALITY_SHARPNESS_REFERENCE = 100.0
+
+#: Pose squash scales in degrees: a yaw/roll of this size scores 0.5 for its
+#: term. The yaw is estimated from the nose offset between the eye centres,
+#: normalised by the inter-ocular distance (design D3).
+QUALITY_YAW_SQUASH_DEG = 45.0
+QUALITY_ROLL_SQUASH_DEG = 45.0
+
+#: Composite weights of the quality score (weighted geometric mean, design
+#: D3). ``det_score`` carries the smallest weight: the gallery calibration
+#: showed it is not a usable rejector (verification-calibration.md).
+QUALITY_WEIGHT_SHARPNESS = 0.5
+QUALITY_WEIGHT_POSE = 0.35
+QUALITY_WEIGHT_DETECTOR = 0.15
+
+#: ``FACES_QUALITY_GATE=on``: a face whose quality score is below this floor
+#: may join a person founded by a qualifying face but can never found one,
+#: anchor a leftover or support a merge. Initial value, re-fitted by the
+#: preprocessing A/B floor sweep.
+QUALITY_ANCHOR_FLOOR = 0.30
+
 #: ``graph-v2``: floor of the hub-corrected (CSLS) similarity between two
 #: *mutual* candidates for the edge to join a component. The scale differs from
 #: a raw cosine: a pair at its own neighbourhood mean scores 0, so the floor sits
@@ -193,6 +243,11 @@ class FaceSettings:
     max_concurrency: int = 1
     #: Labelling algorithm revision: ``graph-v1`` or ``graph-v2``.
     cluster_algo: str = CLUSTER_ALGO
+    #: Embedding-preprocessing variant: one of ``PREPROCESS_VARIANTS``.
+    preprocess: str = PREPROCESS_DEFAULT
+    #: Quality gating of clustering: ``off`` (labels never depend on quality
+    #: scores) or ``on`` (below-floor faces cannot found, anchor or merge).
+    quality_gate: str = QUALITY_GATE_DEFAULT
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "FaceSettings":
@@ -221,7 +276,26 @@ class FaceSettings:
             cluster_algo=_env_choice(
                 source, "FACES_CLUSTER_ALGO", CLUSTER_ALGO, CLUSTER_ALGOS
             ),
+            preprocess=_env_choice(
+                source, "FACES_PREPROCESS", PREPROCESS_DEFAULT, PREPROCESS_VARIANTS
+            ),
+            quality_gate=_env_choice(
+                source,
+                "FACES_QUALITY_GATE",
+                QUALITY_GATE_DEFAULT,
+                QUALITY_GATE_VARIANTS,
+            ),
         )
+
+
+def preprocessing_version(variant: str) -> str:
+    """Return the embedding-cache identity of preprocessing *variant*.
+
+    ``none`` keeps the version recorded by the baseline runs so existing
+    caches stay valid; every other variant gets a distinct string, so a run
+    of one variant can never reuse vectors produced by another.
+    """
+    return PREPROCESSING_VERSIONS.get(variant, PREPROCESSING_VERSIONS[PREPROCESS_DEFAULT])
 
 
 def _env_int_list(environ: Mapping[str, str], name: str) -> tuple[int, ...]:

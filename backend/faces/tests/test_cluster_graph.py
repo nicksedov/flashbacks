@@ -218,3 +218,147 @@ def test_merge_stage_rejoins_the_pieces_of_one_person() -> None:
 
     assert len(set(labels)) == 1, labels
     assert labels[0] != -1
+
+
+# --- Quality gate (design D4, FACES_QUALITY_GATE=on) --------------------------
+
+
+def _v1_gate(face_ids, edges, solo_faces, qualities, *, gate: bool) -> list[int]:
+    from app.engine import FaceEngine
+
+    return FaceEngine.cluster_graph(
+        face_ids,
+        edges,
+        solo_faces,
+        widths=[100.0] * len(face_ids),  # every face full size: gate is the only filter
+        qualities=qualities,
+        quality_gate=gate,
+    )
+
+
+def test_gate_off_labels_equal_the_no_scores_labels() -> None:
+    """With the gate off, quality scores change nothing."""
+    face_ids = [1, 2, 3, 4, 5]
+    edges = _identity_chain(1, 3) + [(4, 5, 0.30)]
+    solo = [True, True, True, False, True]
+    # Face 5 (0.2) would anchor person {4, 5}; below the floor, so an
+    # erroneously applied gate would drop it and change the labels.
+    qualities = [0.05, 0.9, 0.4, 0.1, 0.2]
+
+    with_scores = _v1_gate(face_ids, edges, solo, qualities, gate=False)
+    without_scores = _v1_gate(face_ids, edges, solo, None, gate=False)
+
+    assert with_scores == without_scores
+
+
+def test_gate_on_without_scores_warns_and_ignores_the_gate(caplog) -> None:
+    """A gate that cannot see a score must not silently change labels."""
+    import logging
+
+    from app.engine import FaceEngine
+
+    with caplog.at_level(logging.WARNING, logger="faces.engine"):
+        labels = FaceEngine.cluster_graph(
+            [1, 2],
+            [(1, 2, 0.9), (2, 1, 0.9)],
+            [True, True],
+            widths=[100.0, 100.0],
+            qualities=None,
+            quality_gate=True,
+        )
+
+    assert labels[0] == labels[1] != -1, labels
+    assert any("quality gate" in record.message for record in caplog.records)
+
+
+def test_gate_on_with_misaligned_scores_warns_and_ignores_the_gate(caplog) -> None:
+    import logging
+
+    from app.engine import FaceEngine
+
+    with caplog.at_level(logging.WARNING, logger="faces.engine"):
+        labels = FaceEngine.cluster_graph(
+            [1, 2],
+            [(1, 2, 0.9), (2, 1, 0.9)],
+            [True, True],
+            widths=[100.0, 100.0],
+            qualities=[0.1],  # one score for two faces
+            quality_gate=True,
+        )
+
+    assert labels[0] == labels[1] != -1, labels
+    assert any("misaligned" in record.message for record in caplog.records)
+
+
+def test_gate_on_below_floor_only_group_forms_nothing() -> None:
+    """A component whose faces are all below the floor never founds a person,
+    while the same links with one qualifying face still form one."""
+    below = _v1_gate([1, 2], [(1, 2, 0.9), (2, 1, 0.9)], [True, True], [0.1, 0.2], gate=True)
+    assert below == [-1, -1], below
+
+    mixed = _v1_gate(
+        [1, 2, 3],
+        [(1, 2, 0.9), (2, 1, 0.9), (1, 3, 0.9), (3, 1, 0.9)],
+        [True, True, True],
+        [0.1, 0.2, 0.7],
+        gate=True,
+    )
+    assert mixed[0] == mixed[1] == mixed[2] != -1, mixed
+
+
+def test_gate_on_below_floor_face_joins_a_founded_person() -> None:
+    """A below-floor leftover links to a person founded by a qualifying face."""
+    labels = _v1_gate(
+        [1, 2, 3],
+        [(1, 2, 0.9), (2, 1, 0.9), (3, 1, 0.30)],
+        [True, True, False],
+        [0.8, 0.9, 0.1],
+        gate=True,
+    )
+
+    assert labels[0] == labels[1] != -1, labels
+    assert labels[2] == labels[0], labels
+
+
+def test_gate_on_below_floor_face_cannot_support_a_merge() -> None:
+    """graph-v2: a merge cleared only by a below-floor medoid does not happen.
+
+    Internals are complete at 0.85 (two components after the core stage). The
+    cross links that clear the support floor sit at 0.42, below the 0.50 merge
+    floor; the single link that clears the merge floor is the medoid pair
+    (1, 11). With the gate off those medoids merge the two groups into one
+    person. With it on the medoids are not core points, the surviving
+    components' medoids only see 0.42 links, and the two people stay split.
+    """
+    from app.engine import FaceEngine
+
+    first = [1, 2, 3, 4, 5]
+    second = [11, 12, 13, 14, 15]
+    face_ids = first + second
+    photos = [101, 101, 102, 102, 102, 201, 201, 202, 202, 202]
+    edges = _complete_edges(first, 0.85) + _complete_edges(second, 0.85)
+    own_pairs = [(left, right) for left, right in zip(first[1:], second[1:])]
+    edges += _mutual_edges(own_pairs, 0.42)  # support only; below the merge floor
+    edges += _mutual_edges([(first[0], second[0])], 0.60)  # the medoid link
+
+    # Faces 1 and 11 are the group medoids; drop them below the floor.
+    qualities = [0.1, 0.8, 0.8, 0.8, 0.8, 0.1, 0.8, 0.8, 0.8, 0.8]
+
+    def labels(gate: bool) -> list[int]:
+        return FaceEngine.cluster_graph(
+            face_ids,
+            edges,
+            widths=[100.0] * len(face_ids),
+            qualities=qualities,
+            quality_gate=gate,
+            algorithm="graph-v2",
+            photo_ids=photos,
+        )
+
+    merged = labels(False)
+    split = labels(True)
+
+    # Gate off: the medoid pair clears the merge floor and the set is one person.
+    assert len(set(merged)) == 1 and merged[0] != -1, merged
+    # Gate on: without the medoids the merge floor is never cleared.
+    assert split[0] != split[5], split

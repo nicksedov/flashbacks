@@ -71,6 +71,7 @@ func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 		&domain.Conversation{},
 		&domain.ConversationMessage{},
 		&domain.TagEmbedding{},
+		&domain.EmbeddingSetupHash{},
 		&domain.ImageProcessingError{},
 		&domain.SyncHistory{},
 		&domain.TrashItem{},

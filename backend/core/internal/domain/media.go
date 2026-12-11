@@ -333,6 +333,23 @@ type TagEmbeddingModel struct {
 	Embedding       string `gorm:"type:halfvec;not null" json:"-"` // pgvector halfvec (fp16)
 }
 
+// EmbeddingSetupHash stores the MD5 hash of an image's sorted tag text so the
+// embeddings backfill can detect tag changes and skip unchanged images. The
+// table is shared with the embeddings-builder tool (same schema, same hash
+// algorithm: MD5 of the lowercased tags sorted and joined with ", ").
+type EmbeddingSetupHash struct {
+	ID          uint   `gorm:"primaryKey"`
+	ImageFileID uint   `gorm:"uniqueIndex;not null"`
+	TagHash     string `gorm:"column:tag_hash;size:32;not null;default:''"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// TableName overrides the default GORM table name for EmbeddingSetupHash.
+func (EmbeddingSetupHash) TableName() string {
+	return "embedding_setup_hashes"
+}
+
 // nonAlphanumericUnderscore matches any character that is not a letter, digit, or underscore.
 var nonAlphanumericUnderscore = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 var multipleUnderscores = regexp.MustCompile(`_+`)

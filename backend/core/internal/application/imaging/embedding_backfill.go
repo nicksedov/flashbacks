@@ -2,6 +2,7 @@ package imaging
 
 import (
 	"context"
+	"crypto/md5"
 	"fmt"
 	"log"
 	"sort"
@@ -228,6 +229,7 @@ func (m *EmbeddingBackfillManager) run() {
 		}
 
 		tagTexts := make([]string, len(imageIDs))
+		tagHashes := make([]string, len(imageIDs))
 		for i, imgID := range imageIDs {
 			tagStrs := tagsByImage[imgID]
 			for j := range tagStrs {
@@ -235,6 +237,7 @@ func (m *EmbeddingBackfillManager) run() {
 			}
 			sort.Strings(tagStrs)
 			tagTexts[i] = strings.Join(tagStrs, ", ")
+			tagHashes[i] = tagHash(tagTexts[i])
 		}
 
 		embeddings, err := embeddingClient.Embed(context.Background(), tagTexts)
@@ -257,7 +260,11 @@ func (m *EmbeddingBackfillManager) run() {
 
 			if err := upsertEmbedding(m.db, imgID, childTable, dimension, vecStr, tagCount); err != nil {
 				log.Printf("Embedding backfill: failed to save embedding for image %d: %v", imgID, err)
+				continue
 			}
+			// Record the tag hash so later passes (and embeddings-builder) can
+			// detect tag changes for this image.
+			saveTagHash(m.db, imgID, tagHashes[i])
 		}
 
 		cursor = imageIDs[len(imageIDs)-1]
@@ -294,6 +301,27 @@ func upsertEmbedding(db *gorm.DB, imageFileID uint, childTable string, dimension
 	}
 
 	return nil
+}
+
+// tagHash computes the MD5 hex digest of an image's normalized tag text.
+// It must stay byte-compatible with embeddings-builder's hashTags so both
+// tools share the embedding_setup_hashes records.
+func tagHash(tagText string) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(tagText)))
+}
+
+// saveTagHash creates or updates the embedding_setup_hashes row for an image.
+func saveTagHash(db *gorm.DB, imageFileID uint, hash string) {
+	var record domain.EmbeddingSetupHash
+	result := db.Where("image_file_id = ?", imageFileID).First(&record)
+	if result.Error == gorm.ErrRecordNotFound {
+		record = domain.EmbeddingSetupHash{ImageFileID: imageFileID, TagHash: hash}
+		if err := db.Create(&record).Error; err != nil {
+			log.Printf("Embedding backfill: failed to save tag hash for image %d: %v", imageFileID, err)
+		}
+	} else if result.Error == nil {
+		db.Model(&record).Update("tag_hash", hash)
+	}
 }
 
 // resolveEmbeddingClient loads LLM settings and creates an EmbeddingClient.

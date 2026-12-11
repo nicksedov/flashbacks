@@ -45,6 +45,13 @@ func hashTags(tagText string) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(tagText)))
 }
 
+// hashMatches returns true when the stored tag hash equals the freshly computed
+// one. A missing or empty stored hash never matches: an image without a stored
+// hash still needs its initial embedding.
+func hashMatches(storedHash, computedHash string) bool {
+	return storedHash != "" && storedHash == computedHash
+}
+
 func main() {
 	batchSize := flag.Int("batch-size", 100, "Number of images per embedding API call")
 	dryRun := flag.Bool("dry-run", false, "Count images needing embeddings without processing")
@@ -152,13 +159,15 @@ func main() {
 			tagHashes[i] = hashTags(tagTexts[i])
 		}
 
-		// Without --force, filter out images whose tag hash hasn't changed.
-		// Images appear in the batch when:
-		//   - child table row is missing (needs initial embedding), OR
-		//   - a tag_hash was stored (hash comparison detects actual tag changes).
-		// Images whose stored hash matches the current computed hash are skipped.
+		// Without --force, an image is processed when it is NOT up-to-date:
+		//   - no child-table row exists for this model (initial embedding
+		//     missing) — regardless of the stored tag hash: a stale hash from a
+		//     previous model or an interrupted run must never hide a missing
+		//     vector; OR
+		//   - the stored tag hash differs from the current tags (tags changed).
+		// Images with a matching hash AND an existing child row are skipped.
 		if !*force {
-			filtered := filterUnchanged(db, imageIDs, tagHashes)
+			filtered := filterStale(db, childTable, imageIDs, tagHashes)
 			if len(filtered) == 0 {
 				skipped += len(imageIDs)
 				cursor = imageIDs[len(imageIDs)-1]
@@ -299,11 +308,14 @@ func batchFetchTags(db *gorm.DB, imageIDs []uint) map[uint][]string {
 	return tagsByImage
 }
 
-// filterUnchanged returns indices of images whose tag hash differs from the stored hash.
-// Images without an embedding_setup_hashes record (hash is empty) are always included
-// (they need an initial embedding).
-// Images with a matching hash are excluded — their embedding is already up-to-date.
-func filterUnchanged(db *gorm.DB, imageIDs []uint, tagHashes []string) []int {
+// filterStale returns indices of images that are not up-to-date:
+//   - the per-model child row is missing (the stored hash is irrelevant — the
+//     vector simply isn't there for this model), OR
+//   - the stored tag hash differs from the computed one (tags changed).
+//
+// Images with a matching hash AND an existing child row are excluded as
+// already up-to-date.
+func filterStale(db *gorm.DB, childTable string, imageIDs []uint, tagHashes []string) []int {
 	// Fetch existing hash records for this batch
 	var records []EmbeddingSetupHash
 	db.Where("image_file_id IN ?", imageIDs).Find(&records)
@@ -312,11 +324,26 @@ func filterUnchanged(db *gorm.DB, imageIDs []uint, tagHashes []string) []int {
 		hashByImage[r.ImageFileID] = r.TagHash
 	}
 
+	// Fetch image IDs that already have a child-table row for this model
+	var covered []uint
+	db.Table("tag_embeddings AS te").
+		Joins("JOIN "+childTable+" AS c ON c.tag_embeddings_id = te.id").
+		Where("te.image_file_id IN ?", imageIDs).
+		Distinct("te.image_file_id").
+		Scan(&covered)
+	coveredSet := make(map[uint]bool, len(covered))
+	for _, id := range covered {
+		coveredSet[id] = true
+	}
+
 	var indices []int
 	for i, imgID := range imageIDs {
-		storedHash := hashByImage[imgID]
-		if storedHash == "" || storedHash != tagHashes[i] {
-			indices = append(indices, i)
+		if !coveredSet[imgID] {
+			indices = append(indices, i) // missing child row → needs embedding
+			continue
+		}
+		if !hashMatches(hashByImage[imgID], tagHashes[i]) {
+			indices = append(indices, i) // tags changed → recompute
 		}
 	}
 	return indices

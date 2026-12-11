@@ -1,6 +1,8 @@
 package imaging
 
 import (
+	"crypto/md5"
+	"fmt"
 	"testing"
 	"time"
 
@@ -9,6 +11,52 @@ import (
 
 	"gorm.io/gorm"
 )
+
+// --- Tag hash helpers ---
+
+func TestTagHash_MatchesBuilderFormat(t *testing.T) {
+	// Must stay byte-compatible with embeddings-builder's hashTags:
+	// MD5 hex of the sorted, lowercased tag text joined with ", ".
+	got := tagHash("cat, dog")
+	want := fmt.Sprintf("%x", md5.Sum([]byte("cat, dog")))
+	if got != want {
+		t.Errorf("tagHash(%q) = %q, want %q", "cat, dog", got, want)
+	}
+	if len(got) != 32 {
+		t.Errorf("tagHash must be a 32-char hex digest, got %q", got)
+	}
+}
+
+func TestSaveTagHash_CreatesAndUpdates(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	saveTagHash(db, 7, "hash-a")
+
+	var record domain.EmbeddingSetupHash
+	if err := db.Where("image_file_id = ?", 7).First(&record).Error; err != nil {
+		t.Fatalf("expected hash record to be created: %v", err)
+	}
+	if record.TagHash != "hash-a" {
+		t.Errorf("expected tag_hash %q, got %q", "hash-a", record.TagHash)
+	}
+
+	saveTagHash(db, 7, "hash-b")
+
+	var updated domain.EmbeddingSetupHash
+	if err := db.Where("image_file_id = ?", 7).First(&updated).Error; err != nil {
+		t.Fatalf("expected hash record to exist: %v", err)
+	}
+	if updated.TagHash != "hash-b" {
+		t.Errorf("expected updated tag_hash %q, got %q", "hash-b", updated.TagHash)
+	}
+
+	var count int64
+	db.Model(&domain.EmbeddingSetupHash{}).Where("image_file_id = ?", 7).Count(&count)
+	if count != 1 {
+		t.Errorf("expected exactly 1 hash record, got %d", count)
+	}
+}
 
 // --- Domain helper function tests ---
 

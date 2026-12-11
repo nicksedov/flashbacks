@@ -61,6 +61,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&domain.LlmModelModality{},
 		&domain.GeolocationCache{},
 		&domain.TagEmbedding{},
+		&domain.EmbeddingSetupHash{},
 		&domain.ImageProcessingError{},
 		&domain.TrashItem{},
 		&domain.Person{},

@@ -89,8 +89,12 @@ func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 	migratePersonNames(db)
 
 	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_providers_alias ON llm_providers (alias)")
-	// embeddings-builder created this table with its own unique index name; keep
-	// it in sync without letting GORM's uniqueIndex naming collide.
+	// The embedding_setup_hashes table is owned by embeddings-builder and names
+	// its uniqueness constraint embedding_setup_hashes_image_file_id_key; keep
+	// that name present on databases where core created the table (there GORM
+	// only adds its own uni_* constraint). The model declares `unique` so the
+	// column migration never tries to drop a constraint it did not create —
+	// see EmbeddingSetupHash in internal/domain/media.go.
 	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS embedding_setup_hashes_image_file_id_key ON embedding_setup_hashes (image_file_id)")
 
 	// Create composite index for calendar pagination: covers ORDER BY date_taken, image_file_id

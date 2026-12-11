@@ -337,14 +337,20 @@ type TagEmbeddingModel struct {
 // embeddings backfill can detect tag changes and skip unchanged images. The
 // table is shared with the embeddings-builder tool (same schema, same hash
 // algorithm: MD5 of the lowercased tags sorted and joined with ", ").
-// The existing table (created by embeddings-builder) names its unique index
-// embedding_setup_hashes_image_file_id_key, so uniqueness is managed by a
-// manual CREATE UNIQUE INDEX in database.go rather than GORM uniqueIndex:
-// GORM v1.30.0's NamingStrategy.UniqueName would emit "uni_embedding_setup_hashes_image_file_id"
-// and fail to reconcile with the existing constraint.
+//
+// ImageFileID must keep the `unique` tag: the table already carries a single
+// column UNIQUE constraint (embedding_setup_hashes_image_file_id_key), which
+// GORM's PostgreSQL migrator reports as a unique column. When the field is not
+// declared with `unique`, AutoMigrate issues
+//
+//	ALTER TABLE embedding_setup_hashes DROP CONSTRAINT uni_embedding_setup_hashes_image_file_id
+//
+// against a constraint that does not exist, and core fails to start
+// (SQLSTATE 42704). `uniqueIndex` does not help: it leaves Field.Unique false
+// and triggers the same drop.
 type EmbeddingSetupHash struct {
 	ID          uint   `gorm:"primaryKey"`
-	ImageFileID uint   `gorm:"not null"`
+	ImageFileID uint   `gorm:"not null;unique"`
 	TagHash     string `gorm:"column:tag_hash;size:32;not null;default:''"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time

@@ -60,13 +60,71 @@ func (m *EmbeddingBackfillManager) Start() error {
 }
 
 // GetStatus returns the current backfill status.
+// When the backfill is not running, it queries the database to determine
+// the actual number of embeddings and images needing backfill.
 func (m *EmbeddingBackfillManager) GetStatus() EmbeddingBackfillStatus {
 	m.mu.Lock()
-	progress := m.progress
+	if m.IsRunning() {
+		progress := m.progress
+		m.mu.Unlock()
+		return EmbeddingBackfillStatus{
+			Running:  true,
+			Progress: progress,
+		}
+	}
+	lastError := m.progress.LastError
 	m.mu.Unlock()
+
+	// Not running — query DB for actual embedding status
+	status := m.getStatusFromDB()
+	status.Progress.LastError = lastError
+	return status
+}
+
+// getStatusFromDB queries the database to determine embedding status
+// when the backfill is not running.
+func (m *EmbeddingBackfillManager) getStatusFromDB() EmbeddingBackfillStatus {
+	// Resolve embedding client to get model name
+	_, modelName, _, err := resolveEmbeddingClient(m.db)
+	if err != nil {
+		// Can't determine model — return zero status
+		return EmbeddingBackfillStatus{Running: false}
+	}
+
+	childTable, err := database.QuotedEmbeddingTableName(modelName)
+	if err != nil {
+		return EmbeddingBackfillStatus{Running: false}
+	}
+
+	// Count images that have tags but no embeddings for this model
+	var remaining int64
+	m.db.Table("image_files").
+		Joins("INNER JOIN image_tags ON image_tags.image_file_id = image_files.id").
+		Joins("LEFT JOIN tag_embeddings ON tag_embeddings.image_file_id = image_files.id").
+		Joins(fmt.Sprintf("LEFT JOIN %s ON %s.tag_embeddings_id = tag_embeddings.id", childTable, childTable)).
+		Where(fmt.Sprintf("%s.id IS NULL", childTable)).
+		Distinct("image_files.id").
+		Count(&remaining)
+
+	// Count total images that have tags
+	var total int64
+	m.db.Table("image_files").
+		Joins("INNER JOIN image_tags ON image_tags.image_file_id = image_files.id").
+		Distinct("image_files.id").
+		Count(&total)
+
+	processed := total - remaining
+	if processed < 0 {
+		processed = 0
+	}
+
 	return EmbeddingBackfillStatus{
-		Running:  m.IsRunning(),
-		Progress: progress,
+		Running: false,
+		Progress: EmbeddingBackfillProgress{
+			Total:     int(total),
+			Processed: int(processed),
+			Remaining: int(remaining),
+		},
 	}
 }
 

@@ -26,7 +26,7 @@ const SmartSearchTab = lazy(() => import("@/components/tabs/SmartSearchTab").the
 const PeopleTab = lazy(() => import("@/components/tabs/PeopleTab").then(module => ({ default: module.PeopleTab })))
 const AboutTab = lazy(() => import("@/components/tabs/AboutTab").then(module => ({ default: module.AboutTab })))
 
-type TabValue = "settings" | "gallery-all-images" | "gallery-calendar" | "gallery-geolocation" | "gallery-folders" | "gallery-trash" | "people" | "deduplication" | "ocr" | "exif" | "smart-search" | "profile" | "admin-settings" | "admin-users" | "about"
+type TabValue = "settings" | "gallery-all-images" | "gallery-calendar" | "gallery-geolocation" | "gallery-folders" | "gallery-trash" | "gallery-people" | "deduplication" | "ocr" | "exif" | "smart-search" | "profile" | "admin-settings" | "admin-users" | "about"
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabValue>("gallery-all-images")
@@ -206,7 +206,7 @@ export default function App() {
                 </Suspense>
               </TabsContent>
 
-              <TabsContent value="people">
+              <TabsContent value="gallery-people">
                 <Suspense fallback={<TabLoading />}>
                   <PeopleTab />
                 </Suspense>

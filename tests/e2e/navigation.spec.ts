@@ -25,7 +25,7 @@ const SCREEN: Record<NavKey, (page: Page) => Locator> = {
         /missing EXIF data|без EXIF данных|complete EXIF data|полные EXIF данные/,
       )
       .first(),
-  people: (page) => page.locator('[data-slot="people-search"]'),
+  "gallery-people": (page) => page.locator('[data-slot="people-search"]'),
   "gallery-trash": (page) => page.getByText(/Trash is empty|Корзина пуста|file\(s\)|файлов/).first(),
   "admin-users": (page) => page.getByRole("heading", { name: /Users|Пользователи/ }).first(),
   "admin-settings": (page) => page.getByRole("heading", { name: /^(Settings|Настройки)$/ }).first(),
@@ -42,7 +42,7 @@ const USER_DESTINATIONS: NavKey[] = [
   "deduplication",
   "ocr",
   "exif",
-  "people",
+  "gallery-people",
   "gallery-trash",
   "about",
 ]

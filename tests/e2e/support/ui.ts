@@ -209,7 +209,7 @@ export type NavKey =
   | "deduplication"
   | "ocr"
   | "exif"
-  | "people"
+  | "gallery-people"
   | "gallery-trash"
   | "admin-users"
   | "admin-settings"
@@ -234,7 +234,7 @@ export const NAV: Record<NavKey, NavEntry> = {
   deduplication: { label: /^(Deduplication|Дедупликация)$/, group: TOOLS_GROUP },
   ocr: { label: /^(Text Recognition|Распознавание текста)$/, group: TOOLS_GROUP },
   exif: { label: /^(Metadata|Метаданные)$/, group: TOOLS_GROUP },
-  people: { label: /^(People|Люди)$/ },
+  "gallery-people": { label: /^(People|Люди)$/, group: GALLERY_GROUP },
   "gallery-trash": { label: /^(Trash|Корзина)$/ },
   "admin-users": { label: /^(Users|Пользователи)$/, group: ADMIN_GROUP },
   "admin-settings": { label: /^(Settings|Настройки)$/, group: ADMIN_GROUP },
@@ -283,7 +283,7 @@ export async function openNav(page: Page, key: NavKey): Promise<void> {
 
 /** Wait until the workspace shell is up: the sidebar is what proves a session. */
 export async function expectWorkspace(page: Page): Promise<void> {
-  await expect(navButton(page, "people")).toBeVisible()
+  await expect(navButton(page, "gallery-people")).toBeVisible()
   await expect(navButton(page, "gallery-trash")).toBeVisible()
 }
 
@@ -314,7 +314,7 @@ export async function signOut(page: Page): Promise<void> {
 
 /** Open the workspace People tab and wait for the catalog grid. */
 export async function openPeopleTab(page: Page): Promise<void> {
-  await openNav(page, "people")
+  await openNav(page, "gallery-people")
   await expect(page.locator('[data-slot="people-search"]')).toBeVisible()
 }
 

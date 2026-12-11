@@ -89,6 +89,9 @@ func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 	migratePersonNames(db)
 
 	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_providers_alias ON llm_providers (alias)")
+	// embeddings-builder created this table with its own unique index name; keep
+	// it in sync without letting GORM's uniqueIndex naming collide.
+	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS embedding_setup_hashes_image_file_id_key ON embedding_setup_hashes (image_file_id)")
 
 	// Create composite index for calendar pagination: covers ORDER BY date_taken, image_file_id
 	db.Exec("CREATE INDEX IF NOT EXISTS idx_image_metadata_date_taken_file_id ON image_metadata (date_taken, image_file_id)")

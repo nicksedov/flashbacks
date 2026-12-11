@@ -74,3 +74,28 @@ def test_health_reports_the_cpu_default(client) -> None:
 
     assert body["activeProvider"] == "cpu"
     assert body["requestedProviders"] == ["cpu"]
+
+
+def test_health_reports_the_default_preprocessing_variant(client) -> None:
+    body = client.get("/faces/health").json()
+
+    assert body["preprocess"] == "none"
+    assert body["preprocessingVersion"] == "analyze-largest-face-v1"
+    assert body["qualityGate"] == "off"
+
+
+def test_health_reports_a_configured_variant() -> None:
+    from app.config import FaceSettings
+
+    client = TestClient(
+        create_app(
+            engine=FakeEngine(),
+            settings=FaceSettings(preprocess="flip-tta", quality_gate="on"),
+        )
+    )
+
+    body = client.get("/faces/health").json()
+
+    assert body["preprocess"] == "flip-tta"
+    assert body["preprocessingVersion"] == "flip-tta-v2"
+    assert body["qualityGate"] == "on"

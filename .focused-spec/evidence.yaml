@@ -114,6 +114,68 @@ scopes:
     face-recognition.lightbox-people-localized:
       evidence:
         - vitest::webapp/src/components/gallery/lightbox/PeoplePanel.test.tsx::PeoplePanel > renders Russian labels under the Russian interface
+    face-recognition.preprocess-default-pipeline:
+      evidence:
+        - facespytest::backend/faces/tests/test_engine_variants.py::test_none_path_calls_get_exactly_as_today
+        - facespytest::backend/faces/tests/test_health.py::test_health_reports_the_default_preprocessing_variant
+    face-recognition.preprocess-configured-variant:
+      evidence:
+        - facespytest::backend/faces/tests/test_health.py::test_health_reports_a_configured_variant
+        - facespytest::backend/faces/tests/test_engine_variants.py::test_manual_embeddings_match_per_face_get_feat_of_the_same_crops
+    face-recognition.preprocess-unknown-falls-back:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_preprocess.py::test_unknown_variant_falls_back_with_warning
+        - facespytest::backend/faces/tests/test_health.py::test_health_reports_the_default_preprocessing_variant
+    face-recognition.quality-score-reported:
+      evidence:
+        - facespytest::backend/faces/tests/test_face_quality.py::test_quality_rides_the_description_without_touching_the_embedding
+        - facespytest::backend/faces/tests/test_engine_variants.py::test_all_variant_embeddings_are_unit_norm
+    face-recognition.quality-score-orders-sharpness:
+      evidence:
+        - facespytest::backend/faces/tests/test_face_quality.py::test_sharp_scores_above_blurred
+    face-recognition.quality-score-embedding-unchanged:
+      evidence:
+        - facespytest::backend/faces/tests/test_face_quality.py::test_quality_rides_the_description_without_touching_the_embedding
+        - facespytest::backend/faces/tests/test_engine_variants.py::test_none_path_calls_get_exactly_as_today
+    face-recognition.quality-gate-off-labels-unchanged:
+      evidence:
+        - facespytest::backend/faces/tests/test_cluster_graph.py::test_gate_off_labels_equal_the_no_scores_labels
+        - facespytest::backend/faces/tests/test_cluster_api_contract.py::test_cluster_graph_gate_off_ignores_qualities
+    face-recognition.quality-gate-blocks-founding:
+      evidence:
+        - facespytest::backend/faces/tests/test_cluster_graph.py::test_gate_on_below_floor_only_group_forms_nothing
+        - facespytest::backend/faces/tests/test_cluster_api_contract.py::test_cluster_graph_gate_on_blocks_below_floor_founding
+    face-recognition.quality-gate-joins-existing:
+      evidence:
+        - facespytest::backend/faces/tests/test_cluster_graph.py::test_gate_on_below_floor_face_joins_a_founded_person
+    face-preprocessing-evaluation.variant-selector-scored:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_calibration.py::test_variant_switch_reembeds_every_image
+        - facespytest::backend/faces/tests/test_lfw_clustering.py::test_variant_switch_uses_a_separate_embedding_cache
+    face-preprocessing-evaluation.default-variant-baseline:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_preprocess.py::test_none_variant_keeps_the_recorded_baseline_version
+        - facespytest::backend/faces/tests/test_lfw_calibration.py::test_cache_name_keeps_the_recorded_baseline_file
+    face-preprocessing-evaluation.cache-variant-keyed:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_calibration.py::test_variant_switch_reembeds_every_image
+    face-preprocessing-evaluation.cache-replay-identical:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_calibration.py::test_replaying_one_variant_reuses_its_cache
+    face-preprocessing-evaluation.mcnemar-paired:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_compare.py::test_shifted_candidate_is_significant_with_a_ci_above_zero
+    face-preprocessing-evaluation.bootstrap-over-identities:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_compare.py::test_identical_pipelines_are_insignificant_with_a_zero_ci
+        - facespytest::backend/faces/tests/test_lfw_compare.py::test_results_are_deterministic_under_a_fixed_seed
+    face-preprocessing-evaluation.rule-recorded-first:
+      evidence:
+        - facespytest::backend/faces/tests/test_lfw_compare.py::test_preprocessing_ab_document_freezes_the_rule
+    face-preprocessing-evaluation.reject-keeps-default:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_preprocess.py::test_default_variant_is_none
+        - facespytest::backend/faces/tests/test_health.py::test_health_reports_the_default_preprocessing_variant
     llm-model-metadata.capabilities-deduplicated:
       evidence:
         - go::./internal/infrastructure/llm::TestAlibabaCapabilitiesDeduplicated
@@ -1369,3 +1431,12 @@ scopes:
     design-system.suggestion-chips-text-only:
       evidence:
         - vitest::webapp/src/components/people/PeopleDialogs.test.tsx::RenamePersonDialog > shows only the name on each suggestion chip
+    face-recognition.people-detail-closes-when-person-gone:
+      evidence:
+        - vitest::webapp/src/components/tabs/PeopleTab.test.tsx::PeopleTab > returns to the grid when the open person disappears from the refreshed catalog
+    face-recognition.people-list-refreshes-on-visibility:
+      evidence:
+        - vitest::webapp/src/components/tabs/PeopleTab.test.tsx::PeopleTab > reloads the catalog when the tab becomes visible again
+    face-recognition.catalog-request-network-only:
+      evidence:
+        - vitest::webapp/src/service-worker.test.ts::service worker > serves API requests from the network without touching the cache

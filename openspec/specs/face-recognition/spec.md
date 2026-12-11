@@ -1041,3 +1041,194 @@ Russian.
 
 - **WHEN** the interface language is Russian and the user types a name that already exists
 - **THEN** the conflict title, its explanation, the merge action and the change-name action render in Russian without falling back to a raw key
+
+### Requirement: The People detail follows a refreshed catalog
+
+After the People tab refreshes its catalog, a person that is no longer in the
+fresh list SHALL NOT remain open: the tab SHALL return to the People grid and
+SHALL NOT render that person's name or the photos of the person's former
+cluster.
+
+<!-- focused-spec:id=face-recognition.people-detail-closes-when-person-gone -->
+#### Scenario: The opened person disappears from the catalog
+
+- **WHEN** the person whose detail is open is absent from the catalog the tab just loaded
+- **THEN** the tab shows the People grid with only the people of that catalog
+
+### Requirement: The People tab reloads its catalog when it becomes visible
+
+The People tab SHALL reload the people catalog every time it becomes the visible
+view, so a cluster merged in another view, tab or browser session SHALL NOT stay
+listed.
+
+<!-- focused-spec:id=face-recognition.people-list-refreshes-on-visibility -->
+#### Scenario: A cluster was merged while the tab was hidden
+
+- **WHEN** the People tab becomes visible again after another view folded a cluster into a surviving person
+- **THEN** the grid lists the refreshed catalog without the folded-away cluster
+
+### Requirement: Catalog requests are never answered from the webapp cache
+
+The webapp service worker SHALL NOT read from or write to its cache for `/api/`
+requests. A catalog listing SHALL either come from the live backend or fail; a
+payload cached by an earlier build SHALL NOT be replayed as the current catalog.
+
+<!-- focused-spec:id=face-recognition.catalog-request-network-only -->
+#### Scenario: A cached people payload is not replayed
+
+- **WHEN** the webapp requests a `/api/` endpoint while the backend is unreachable
+- **THEN** the service worker returns a network failure instead of a previously cached response
+
+### Requirement: The lightbox rename dialog suggests catalog names
+
+In the lightbox People tab, the rename dialog SHALL show suggestion chips under
+the name input as soon as it opens: the named people with the most photos, at
+most seven, even when the field starts with the person's current name. Once the
+user edits the field, only names containing the typed fragment SHALL be offered.
+The renamed person and unnamed people SHALL never be suggested.
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-before-typing -->
+#### Scenario: An unnamed person's dialog opens with the most-photographed names
+
+- **WHEN** the user opens the rename dialog on an unnamed person and the catalog holds more than seven named people
+- **THEN** the dialog shows exactly seven suggestions, ordered by photo count with the most photos first
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-prefilled-name -->
+#### Scenario: A prefilled name does not hide the suggestions
+
+- **WHEN** the user opens the rename dialog on a person already named "Анна"
+- **THEN** the dialog shows the same seven most-photographed names instead of an empty list
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-ties -->
+#### Scenario: Equal photo counts are ordered by name
+
+- **WHEN** two suggested people have the same photo count
+- **THEN** their entries appear in name order so the list is stable between openings
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-filter -->
+#### Scenario: Editing the field narrows the suggestions to names containing the fragment
+
+- **WHEN** the user edits the name field and types "вас"
+- **THEN** the dialog shows only the people whose name contains "вас", at most seven, most photos first
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-ignores-case -->
+#### Scenario: A fragment matches regardless of case and surrounding spaces
+
+- **WHEN** the user types " ИВАН " and a person is named "Иван Петров"
+- **THEN** that person is offered as a suggestion
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-no-match -->
+#### Scenario: A fragment matching no name shows no suggestions
+
+- **WHEN** the user types a fragment that matches no catalog name
+- **THEN** no suggestion entries are shown and the input stays usable
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-exclude-renamed -->
+#### Scenario: The person being renamed is never suggested
+
+- **WHEN** the user renames a person already named "Иван" and types "иван"
+- **THEN** that same person is not offered among the suggestions
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestions-skip-unnamed -->
+#### Scenario: Unnamed people are never suggested
+
+- **WHEN** the catalog contains people with no name and the rename dialog is open
+- **THEN** those people never appear among the suggestions, whether the input is edited or not
+
+### Requirement: A chosen suggestion fills the name without saving
+
+Choosing a suggestion SHALL put that name into the name input and SHALL NOT save
+or close the dialog; the user still submits with Save. Because a suggestion is by
+definition a name another person already holds, saving it SHALL reach the
+existing conflict dialog, which offers merging into the person that holds it, and
+SHALL never create a second person with that name.
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestion-fills-input -->
+#### Scenario: Clicking a suggestion fills the input only
+
+- **WHEN** the user clicks the suggestion "Иван Петров"
+- **THEN** the name field holds "Иван Петров", the dialog stays open and no rename request is sent until Save is pressed
+
+<!-- focused-spec:id=face-recognition.lightbox-rename-suggestion-opens-conflict -->
+#### Scenario: Saving a suggested name offers the merge into its holder
+
+- **WHEN** the user picks the suggestion "Иван", saves, and the dialog names the person that already holds "Иван"
+- **THEN** no second "Иван" is created and the conflict dialog offers merging the renamed person into that holder
+
+### Requirement: The preprocessing variant is selectable and reported
+
+The faces service SHALL select its face-embedding preprocessing variant from
+configuration, and the default SHALL be the variant whose embeddings are
+identical to the pipeline without any preprocessing. `GET /faces/health` SHALL
+report the active variant and a preprocessing version string that changes
+whenever the set of variants changes.
+
+<!-- focused-spec:id=face-recognition.preprocess-default-pipeline -->
+#### Scenario: The default variant preserves today's embeddings
+
+- **WHEN** the service runs with no preprocessing configured and analyzes a face
+- **THEN** the embedding equals the embedding of the pipeline without preprocessing and health reports the default variant
+
+<!-- focused-spec:id=face-recognition.preprocess-configured-variant -->
+#### Scenario: A configured variant is selected and reported
+
+- **WHEN** the service starts with a registered variant configured
+- **THEN** analysis runs that variant and `GET /faces/health` reports its name and the preprocessing version
+
+<!-- focused-spec:id=face-recognition.preprocess-unknown-falls-back -->
+#### Scenario: An unknown variant name falls back to the default
+
+- **WHEN** the service starts with a variant name that is not registered
+- **THEN** the service starts with the default variant and health reports the default
+
+### Requirement: Every detected face carries a quality score
+
+Every face returned by analysis SHALL carry a quality score in `[0, 1]` derived
+from the sharpness of the aligned crop, the pose estimated from its landmarks,
+and its detection confidence. The score SHALL be deterministic for one input and
+SHALL NOT change the embedding of the face.
+
+<!-- focused-spec:id=face-recognition.quality-score-reported -->
+#### Scenario: Analysis reports a score for each face
+
+- **WHEN** an image with detected faces is analyzed
+- **THEN** every returned face includes a quality score between 0 and 1
+
+<!-- focused-spec:id=face-recognition.quality-score-orders-sharpness -->
+#### Scenario: A sharper face of the same person scores higher
+
+- **WHEN** two images show the same face at the same size, one sharp and one blurred
+- **THEN** the sharp face's quality score is higher than the blurred face's
+
+<!-- focused-spec:id=face-recognition.quality-score-embedding-unchanged -->
+#### Scenario: Scoring does not perturb the embedding
+
+- **WHEN** a face is analyzed with quality scoring enabled
+- **THEN** its embedding equals the embedding of the default pipeline
+
+### Requirement: Quality gating of clustering is configured, not assumed
+
+The candidate-graph clustering request (`POST /faces/cluster-graph`) SHALL
+accept an optional per-face quality score. When quality gating is disabled —
+the shipped default — labels SHALL NOT depend on the score. When gating is
+enabled, a face whose score is below the configured floor MAY join a person
+founded by a qualifying face but SHALL NOT found a person, SHALL NOT anchor a
+leftover, and SHALL NOT support a merge.
+
+<!-- focused-spec:id=face-recognition.quality-gate-off-labels-unchanged -->
+#### Scenario: With gating off the scores change nothing
+
+- **WHEN** a clustering request carries quality scores and gating is disabled
+- **THEN** the returned labels equal the labels of the same request without scores
+
+<!-- focused-spec:id=face-recognition.quality-gate-blocks-founding -->
+#### Scenario: A low-quality face cannot found a person
+
+- **WHEN** gating is enabled and a candidate group consists only of faces below the quality floor
+- **THEN** no person is formed from that group while a group holding at least one qualifying face still forms
+
+<!-- focused-spec:id=face-recognition.quality-gate-joins-existing -->
+#### Scenario: A low-quality face joins a qualifying person
+
+- **WHEN** gating is enabled and a below-floor face links to a person founded by a qualifying face
+- **THEN** that face joins the person

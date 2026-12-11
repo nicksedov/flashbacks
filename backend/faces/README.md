@@ -88,10 +88,45 @@ the gallery.
   `CLUSTER_MERGE_SUPPORT` mutual cross-component pairs at
   `CLUSTER_MERGE_SUPPORT_SIMILARITY`.
 
-`/faces/health` reports the effective thresholds. The clustering requests
-accept optional arrays aligned with the face ids — `photoIds` (used by
-`graph-v2`; absent means one unique photo per face), `widths` and `qualities`
-(accepted for quality-aware rules). That keeps an older core working unchanged.
+`/faces/health` reports the effective thresholds, the active preprocessing
+variant (`preprocess`, `preprocessingVersion`) and whether the quality gate is
+on (`qualityGate`). The clustering requests accept optional arrays aligned with
+the face ids — `photoIds` (used by `graph-v2`; absent means one unique photo per
+face), `widths`, and `qualities` — so an older core keeps working unchanged.
+
+### Preprocessing variants and the quality gate
+
+`FACES_PREPROCESS` selects the embedding variant (default `none`):
+
+- `none` — today's pipeline, byte-for-byte (InsightFace's own
+  `FaceAnalysis.get()`); its embedding-cache identity stays
+  `analyze-largest-face-v1`, so the recorded baseline cache stays valid.
+- `manual` — a control variant that reproduces the internal path explicitly:
+  detection runs through a detection-only session and every aligned crop is
+  embedded with `face_align.norm_crop` + batched `get_feat`.
+- `flip-tta` — `manual` plus the horizontal mirror of every aligned crop; the
+  stored vector is the L2-normalized mean of the two embeddings (H2).
+
+Every variant has its own cache identity (`manual-align-v2`, `flip-tta-v2`), so
+vectors produced by one variant are never reused by another. A variant
+deployment keeps both the full session (for the recognizer) and a
+detection-only session, so plan for the extra SCRFD weights per device; `none`
+never loads the second session.
+
+Every analyzed face carries a `quality` score in `[0, 1]` — Laplacian-variance
+sharpness of the aligned crop, yaw/roll pose from the landmarks, and the
+detection confidence, with the composite weights in `app/config.py`. The score
+never changes the embedding.
+
+`FACES_QUALITY_GATE` (default `off`) makes the candidate-graph clustering
+(`POST /faces/cluster-graph`) consult the per-face `qualities`: with `on`, a
+face below `QUALITY_ANCHOR_FLOOR` (0.30) may still join a person founded by a
+qualifying face, but it cannot found one, anchor a leftover or support a merge.
+With the gate off, `qualities` is ignored and labels are exactly as without
+scores. The `/faces/cluster` embeddings endpoint does not apply the gate.
+
+No variant ships enabled by default; the A/B protocol and its decision rule live
+in [`docs/faces/preprocessing-ab.md`](../../docs/faces/preprocessing-ab.md).
 
 ## Execution providers
 
@@ -128,7 +163,9 @@ the recognizer in chunks of `FACES_RECOGNITION_BATCH` (see below), so one GPU
 submission covers many faces. Requests over `FACES_MAX_BATCH` are rejected with
 `422` before any model work, and an image that cannot be decoded produces an
 `error` entry instead of failing its whole batch. `/faces/analyze` remains the
-single-image call and runs the same code path.
+single-image call and runs the same code path. Every analyzed face carries its
+embedding and a `quality` score (see
+[Preprocessing variants and the quality gate](#preprocessing-variants-and-the-quality-gate)).
 
 Asking `/faces/embed` once per face instead costs a full detection pass each — a
 27-face group photo needed ~180 s of CPU and its later faces were dropped by the
@@ -335,6 +372,8 @@ the shipped clustering floor — the recorded two-tier procedure is in
 | `FACES_MIN_CLUSTERABLE_FACE_PX` | `32` | Smallest face (smaller box side) this service will cluster. A smaller face stays a detection: it is never labelled, never assigned and never founds a person. Set `0` to disable the rule. |
 | `FACES_MAX_CONCURRENCY` | `1` | Concurrent analyses **per device**; each device has its own session, and more per device only duplicates its VRAM use. |
 | `FACES_CLUSTER_ALGO` | `graph-v1` | Labelling revision: `graph-v1` (today's single linkage) or `graph-v2` (density-aware, see [Clustering revisions](#clustering-revisions)). |
+| `FACES_PREPROCESS` | `none` | Embedding variant: `none` (today's pipeline), `manual` (explicit align+embed control) or `flip-tta` (align+embed plus the horizontal mirror, H2). Each variant has its own cache identity; nothing is enabled by default (see [Preprocessing variants](#preprocessing-variants-and-the-quality-gate)). |
+| `FACES_QUALITY_GATE` | `off` | Apply the per-face quality gate to `/faces/cluster-graph`: `on` stops below-floor faces from founding a person, anchoring a leftover or supporting a merge. |
 | `FACES_CLUSTER_MODE` | `auto` | Read by **core**, not this service: clustering strategy (`auto`, `store`, `memory`) for the recognition job's candidate graph. |
 | `FACES_CLUSTER_NEIGHBOURS` | `16` | Read by **core**, not this service: candidates per unassigned face when it queries the store for neighbours. |
 | `FACES_CLUSTER_TIMEOUT` | `10m` | Read by **core**: budget for one clustering decision and the HNSW index build (`halfvec(512)` is required for the index). |

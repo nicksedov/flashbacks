@@ -48,11 +48,11 @@ paths:
       summary: Detect and embed every face of an image
       description: |
         One model pass: returns every detected face with its box, detection
-        confidence and embedding. This is the call the face recognition job uses,
-        because embedding a face one request at a time re-runs detection over the
-        whole image and made group photos exceed the request budget. Faces
-        narrower than 64 px are re-embedded from an upscaled padded crop to keep
-        small faces recognisable.
+        confidence, quality score and embedding. This is the call the face
+        recognition job uses, because embedding a face one request at a time
+        re-runs detection over the whole image and made group photos exceed the
+        request budget. Faces narrower than 64 px are re-embedded from an
+        upscaled padded crop to keep small faces recognisable.
       operationId: analyzeFaces
       requestBody:
         required: true
@@ -171,6 +171,33 @@ components:
       properties:
         status:
           type: string
+        preprocess:
+          type: string
+          enum:
+            - none
+            - manual
+            - flip-tta
+          description: |
+            Active embedding-preprocessing variant (`FACES_PREPROCESS`). `none`
+            is today's pipeline; `manual` is the explicit align+recognize
+            control; `flip-tta` averages each aligned crop with its horizontal
+            mirror (H2). No variant ships enabled by default.
+        preprocessingVersion:
+          type: string
+          description: |
+            Embedding-cache identity of the active variant. It changes whenever
+            the variant set changes, so vectors of one variant are never reused
+            by another.
+        qualityGate:
+          type: string
+          enum:
+            - "off"
+            - "on"
+          description: |
+            Quality gating of clustering (`FACES_QUALITY_GATE`). `off` (default)
+            means quality scores never change labels; `on` means a face below
+            the quality floor may join a person but cannot found one, anchor a
+            leftover or support a merge.
         activeProvider:
           type: string
           description: |
@@ -292,6 +319,16 @@ components:
               type: array
               items:
                 type: number
+            quality:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: |
+                Composite quality score of the face in [0, 1]: sharpness of the
+                aligned crop (Laplacian variance), pose from the landmarks and
+                detection confidence. Deterministic for one input; never mixed
+                into the embedding. Present on every analyzed face; absent only
+                from callers that predate the field.
 
     AnalyzeRequest:
       type: object
@@ -410,7 +447,10 @@ components:
             type: number
         qualities:
           type: array
-          description: Optional detection confidence, aligned with `embeddings`.
+          description: |
+            Optional per-face quality score in [0, 1], aligned with `embeddings`.
+            Only changes labels when the service runs with `FACES_QUALITY_GATE=on`;
+            with the default `off` the array is accepted and ignored.
           items:
             type: number
 
@@ -478,7 +518,13 @@ components:
             type: number
         qualities:
           type: array
-          description: Optional detection confidence, aligned with `faceIds`.
+          description: |
+            Optional per-face quality score in [0, 1], aligned with `faceIds`.
+            Only changes labels when the service runs with `FACES_QUALITY_GATE=on`;
+            with the default `off` the array is accepted and ignored. With the
+            gate on, a below-floor face may join a person founded by a
+            qualifying face but cannot found one, anchor a leftover or support a
+            merge.
           items:
             type: number
         edges:

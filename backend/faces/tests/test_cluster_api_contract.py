@@ -90,3 +90,50 @@ def test_health_reports_the_configured_algorithm() -> None:
     thresholds = client.get("/faces/health").json()["thresholds"]
 
     assert thresholds["clusterAlgo"] == "graph-v2"
+
+
+def _gated_client(gate: str) -> TestClient:
+    return TestClient(
+        create_app(
+            engine=FakeEngine(),
+            settings=FaceSettings(quality_gate=gate),
+        )
+    )
+
+
+def test_cluster_graph_gate_off_ignores_qualities() -> None:
+    """With the shipped default, scores on the request change nothing."""
+    payload = {
+        "faceIds": [1, 2],
+        "widths": [120.0, 120.0],
+        "qualities": [0.1, 0.2],
+        "edges": _mutual(1, 2, 0.9),
+    }
+
+    gated = _gated_client("off").post("/faces/cluster-graph", json=payload)
+    ungated = _client_without_scores().post(
+        "/faces/cluster-graph",
+        json={key: value for key, value in payload.items() if key != "qualities"},
+    )
+
+    assert gated.status_code == 200
+    assert gated.json()["labels"] == ungated.json()["labels"]
+
+
+def test_cluster_graph_gate_on_blocks_below_floor_founding() -> None:
+    """With the gate on, an all-below-floor group forms no person."""
+    labels = _gated_client("on").post(
+        "/faces/cluster-graph",
+        json={
+            "faceIds": [1, 2],
+            "widths": [120.0, 120.0],
+            "qualities": [0.1, 0.2],
+            "edges": _mutual(1, 2, 0.9),
+        },
+    ).json()["labels"]
+
+    assert labels == [-1, -1]
+
+
+def _client_without_scores() -> TestClient:
+    return TestClient(create_app(engine=FakeEngine(), settings=FaceSettings()))

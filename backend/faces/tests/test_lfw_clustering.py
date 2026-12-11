@@ -39,8 +39,13 @@ class FakeEngine:
 
     name = "buffalo_l"
 
-    def __init__(self, vectors: dict[bytes, list[float]]) -> None:
+    def __init__(
+        self,
+        vectors: dict[bytes, list[float]],
+        qualities: dict[bytes, float] | None = None,
+    ) -> None:
         self.vectors = vectors
+        self.qualities = qualities or {}
         self.analyzed: list[bytes] = []
 
     def analyze(self, image_b64: str) -> list[dict]:
@@ -57,6 +62,7 @@ class FakeEngine:
                 "height": 10.0,
                 "confidence": 0.99,
                 "embedding": vector,
+                "quality": self.qualities.get(raw, 0.99),
             }
         ]
 
@@ -307,3 +313,139 @@ def test_json_output_records_the_score(
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert payload["identityMerges"] == 0
     assert payload["faces"] == 8
+
+
+# ---------------------------------------------------------------------------
+# Variants and the quality gate (design D4/D5)
+# ---------------------------------------------------------------------------
+
+
+def test_variant_switch_uses_a_separate_embedding_cache(tmp_path: Path) -> None:
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    payloads = write_dataset(work_dir, per_identity=4)
+    engine = FakeEngine(separate_vectors(payloads))
+
+    baseline = main(
+        ["score", "--work-dir", str(work_dir), "--keep", "--quiet"],
+        opener=NoDownloadOpener(),
+        engine_factory=lambda: engine,
+        environ={},
+    )
+    candidate = main(
+        ["score", "--work-dir", str(work_dir), "--keep", "--quiet", "--variant", "manual"],
+        opener=NoDownloadOpener(),
+        engine_factory=lambda: engine,
+        environ={},
+    )
+
+    assert (baseline, candidate) == (0, 0)
+    assert (work_dir / "embeddings.json").is_file()
+    assert (work_dir / "embeddings-manual.json").is_file()
+    # Each variant embedded every image: nothing was reused across variants.
+    assert len(engine.analyzed) == 16
+
+
+def test_quality_gate_blocks_founding_below_the_floor(tmp_path: Path) -> None:
+    import json
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    payloads = write_dataset(work_dir, per_identity=4)
+    vectors = separate_vectors(payloads)
+    qualities = {data: 0.1 for data in vectors}  # every face below the 0.30 floor
+    engine = FakeEngine(vectors, qualities)
+    out = tmp_path / "gated.json"
+
+    code = main(
+        [
+            "score",
+            "--work-dir",
+            str(work_dir),
+            "--keep",
+            "--quiet",
+            "--json-out",
+            str(out),
+            "--quality-gate",
+        ],
+        opener=NoDownloadOpener(),
+        engine_factory=lambda: engine,
+        environ={},
+    )
+
+    assert code == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["unassigned"] == 1.0, "no person may be founded below the floor"
+    assert (work_dir / "qualities-none.json").is_file()
+
+
+def test_stale_quality_cache_is_recomputed_on_version_change(tmp_path: Path) -> None:
+    """A quality cache written by another pipeline version is discarded."""
+    import json
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    payloads = write_dataset(work_dir, per_identity=4)
+    vectors = separate_vectors(payloads)
+    qualities = {data: 0.8 for data in vectors}
+
+    assert (
+        main(
+            ["score", "--work-dir", str(work_dir), "--keep", "--quiet", "--quality-gate"],
+            opener=NoDownloadOpener(),
+            engine_factory=lambda: FakeEngine(vectors, qualities),
+            environ={},
+        )
+        == 0
+    )
+    cache_file = work_dir / "qualities-none.json"
+    payload = json.loads(cache_file.read_text(encoding="utf-8"))
+    payload["version"] = "stale-algorithm"
+    cache_file.write_text(json.dumps(payload), encoding="utf-8")
+
+    second = FakeEngine(vectors, qualities)
+    assert (
+        main(
+            ["score", "--work-dir", str(work_dir), "--keep", "--quiet", "--quality-gate"],
+            opener=NoDownloadOpener(),
+            engine_factory=lambda: second,
+            environ={},
+        )
+        == 0
+    )
+
+    assert len(second.analyzed) == len(vectors), "stale scores must be recomputed"
+    refreshed = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert refreshed["version"] == "analyze-largest-face-v1"
+
+
+def test_quality_gate_off_ignores_the_scores(tmp_path: Path) -> None:
+    import json
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    payloads = write_dataset(work_dir, per_identity=4)
+    vectors = separate_vectors(payloads)
+    qualities = {data: 0.1 for data in vectors}
+    engine = FakeEngine(vectors, qualities)
+    out = tmp_path / "ungated.json"
+
+    code = main(
+        [
+            "score",
+            "--work-dir",
+            str(work_dir),
+            "--keep",
+            "--quiet",
+            "--json-out",
+            str(out),
+        ],
+        opener=NoDownloadOpener(),
+        engine_factory=lambda: engine,
+        environ={},
+    )
+
+    assert code == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["unassigned"] < 1.0, "scores are ignored when the gate is off"
+    assert not (work_dir / "qualities-none.json").exists()

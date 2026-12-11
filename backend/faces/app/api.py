@@ -19,9 +19,12 @@ from app.config import (
     CLUSTER_MIN_PHOTOS,
     CLUSTER_MIN_SIMILARITY,
     MIN_CLUSTERABLE_FACE_PX,
+    PREPROCESS_DEFAULT,
+    QUALITY_GATE_DEFAULT,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
+    preprocessing_version,
 )
 
 router = APIRouter()
@@ -50,6 +53,9 @@ class AnalyzedFace(BaseModel):
     height: float
     confidence: float = 0.0
     embedding: list[float]
+    #: Composite quality score in [0, 1] (design D3). Optional so a caller that
+    #: predates the field keeps validating.
+    quality: Optional[float] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -128,8 +134,8 @@ class ClusterGraphRequest(BaseModel):
     # older core keeps today's behaviour. ``widths`` carries the smaller side of
     # every box and decides the face's role: below ``MIN_CLUSTERABLE_FACE_PX`` it
     # is never labelled, below ``SMALL_FACE_WIDTH`` it cannot be a core point.
-    # ``qualities`` is accepted for quality-aware rules and does not change the
-    # labels yet.
+    # ``qualities`` carries the analysis quality score; it only changes labels
+    # when the service runs with ``FACES_QUALITY_GATE=on`` (design D4).
     photoIds: Optional[list[int]] = None
     widths: Optional[list[float]] = None
     qualities: Optional[list[float]] = None
@@ -171,8 +177,15 @@ def health(request: Request) -> dict[str, Any]:
     """
     engine = _engine(request)
     selection = engine.provider_selection() if hasattr(engine, "provider_selection") else None
+    settings = _settings(request)
+    preprocess = getattr(settings, "preprocess", PREPROCESS_DEFAULT)
     payload: dict[str, Any] = {
         "status": "ok",
+        # The active embedding-preprocessing variant and its cache identity, so
+        # an operator can confirm which pipeline produced the stored vectors.
+        "preprocess": preprocess,
+        "preprocessingVersion": preprocessing_version(preprocess),
+        "qualityGate": getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT),
         # The faces service owns every calibrated similarity threshold, so the
         # caller reads them from here instead of configuring its own copies.
         "thresholds": {
@@ -291,7 +304,9 @@ def cluster_graph(req: ClusterGraphRequest, request: Request) -> ClusterGraphRes
     thresholds and turns the graph into person labels.
     """
     edges = [(edge.faceId, edge.candidateId, edge.similarity) for edge in req.edges]
-    algorithm = getattr(_settings(request), "cluster_algo", CLUSTER_ALGO)
+    settings = _settings(request)
+    algorithm = getattr(settings, "cluster_algo", CLUSTER_ALGO)
+    quality_gate = getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT) == "on"
     try:
         labels = _engine(request).cluster_graph(
             req.faceIds,
@@ -300,8 +315,9 @@ def cluster_graph(req: ClusterGraphRequest, request: Request) -> ClusterGraphRes
             photo_ids=req.photoIds,
             widths=req.widths,
             qualities=req.qualities,
+            quality_gate=quality_gate,
             min_clusterable_px=getattr(
-                _settings(request), "min_clusterable_face_px", MIN_CLUSTERABLE_FACE_PX
+                settings, "min_clusterable_face_px", MIN_CLUSTERABLE_FACE_PX
             ),
             algorithm=algorithm,
         )

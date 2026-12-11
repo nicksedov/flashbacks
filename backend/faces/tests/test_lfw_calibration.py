@@ -36,6 +36,7 @@ from tools.lfw_calibration import (
     FoldScores,
     LazyEngine,
     LazyKaggleOpener,
+    cache_name,
     candidate_rows,
     dataset_url,
     evaluate,
@@ -476,6 +477,81 @@ def test_second_run_reuses_the_cache_and_loads_no_engine(tmp_path: Path) -> None
     )
     assert (first, second) == (0, 0)
     assert len(factories) == 1, "a warm cache must not construct an engine"
+    assert len(factories[0].analyzed) == len(images)
+
+
+# ---------------------------------------------------------------------------
+# Preprocessing variants and cache isolation (design D1/D5)
+# ---------------------------------------------------------------------------
+
+
+def test_cache_name_keeps_the_recorded_baseline_file() -> None:
+    assert cache_name("none") == "embeddings.json"
+    assert cache_name("manual") == "embeddings-manual.json"
+    assert cache_name("flip-tta") == "embeddings-flip-tta.json"
+
+
+def test_variant_switch_reembeds_every_image(tmp_path: Path) -> None:
+    """Cached ``none`` vectors are never reused by another variant."""
+    images = fake_dataset(tmp_path)
+    vectors = {
+        images[ALICE_PORTRAIT]: ALICE_VECTOR,
+        images[ALICE_PROFILE]: ALICE_PROFILE_VECTOR,
+        images[BOB_PORTRAIT]: BOB_VECTOR,
+    }
+    factories: list[FakeEngine] = []
+
+    def factory() -> FakeEngine:
+        engine = FakeEngine(vectors)
+        factories.append(engine)
+        return engine
+
+    baseline = main(
+        ["calibrate", "--work-dir", str(tmp_path), "--keep"],
+        opener=FakeOpener({}),
+        engine_factory=factory,
+    )
+    candidate = main(
+        ["calibrate", "--work-dir", str(tmp_path), "--keep", "--variant", "manual"],
+        opener=FakeOpener({}),
+        engine_factory=factory,
+    )
+
+    assert (baseline, candidate) == (0, 0)
+    assert len(factories) == 2, "a new variant must load its own engine"
+    assert len(factories[0].analyzed) == len(images)
+    assert len(factories[1].analyzed) == len(images), "a variant re-embeds everything"
+    assert (tmp_path / "embeddings.json").is_file()
+    assert (tmp_path / "embeddings-manual.json").is_file()
+
+
+def test_replaying_one_variant_reuses_its_cache(tmp_path: Path) -> None:
+    images = fake_dataset(tmp_path)
+    vectors = {
+        images[ALICE_PORTRAIT]: ALICE_VECTOR,
+        images[ALICE_PROFILE]: ALICE_PROFILE_VECTOR,
+        images[BOB_PORTRAIT]: BOB_VECTOR,
+    }
+    factories: list[FakeEngine] = []
+
+    def factory() -> FakeEngine:
+        engine = FakeEngine(vectors)
+        factories.append(engine)
+        return engine
+
+    first = main(
+        ["calibrate", "--work-dir", str(tmp_path), "--keep", "--variant", "manual"],
+        opener=FakeOpener({}),
+        engine_factory=factory,
+    )
+    second = main(
+        ["calibrate", "--work-dir", str(tmp_path), "--keep", "--variant", "manual"],
+        opener=FakeOpener({}),
+        engine_factory=factory,
+    )
+
+    assert (first, second) == (0, 0)
+    assert len(factories) == 1, "a warm per-variant cache embeds nothing"
     assert len(factories[0].analyzed) == len(images)
 
 

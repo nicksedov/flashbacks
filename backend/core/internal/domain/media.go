@@ -338,11 +338,13 @@ var nonAlphanumericUnderscore = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 var multipleUnderscores = regexp.MustCompile(`_+`)
 
 // SanitizeModelName converts an embedding model name to a valid PostgreSQL table name suffix.
-// Replaces ':', '/', '-', '.', and any other non-alphanumeric/underscore chars with '_'.
+// Replaces ':', '/', '-', '.', and any other non-alphanumeric/underscore chars with '_',
+// collapses consecutive underscores, and lowercases the result to match PostgreSQL's
+// automatic lowercase conversion of unquoted identifiers.
 func SanitizeModelName(modelName string) string {
 	sanitized := nonAlphanumericUnderscore.ReplaceAllString(modelName, "_")
 	sanitized = multipleUnderscores.ReplaceAllString(sanitized, "_")
-	return strings.Trim(sanitized, "_")
+	return strings.ToLower(strings.Trim(sanitized, "_"))
 }
 
 // EmbeddingTableName returns the per-model child table name for a given embedding model.

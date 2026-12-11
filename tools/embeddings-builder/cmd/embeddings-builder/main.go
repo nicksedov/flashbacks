@@ -33,7 +33,7 @@ var multiUnderscore = regexp.MustCompile(`_+`)
 func sanitizeModelName(modelName string) string {
 	s := nonAlphanumUnderscore.ReplaceAllString(modelName, "_")
 	s = multiUnderscore.ReplaceAllString(s, "_")
-	return strings.Trim(s, "_")
+	return strings.ToLower(strings.Trim(s, "_"))
 }
 
 func embeddingTableName(modelName string) string {

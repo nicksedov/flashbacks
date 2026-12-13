@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "@/i18n"
 import { Folder } from "lucide-react"
 import { getRelativeFolderName } from "@/lib/paths"
@@ -7,7 +7,7 @@ import { ImageTile } from "./ImageTile"
 
 interface GalleryImageGridProps {
   images: GalleryImageDTO[]
-  onImageClick: (image: GalleryImageDTO, index: number) => void
+  onImageClick: (image: GalleryImageDTO, index?: number) => void
   onImageDownload?: (image: GalleryImageDTO) => void
   onImageDelete?: (image: GalleryImageDTO) => void
   rootFolders?: GalleryFolderDTO[]
@@ -15,6 +15,20 @@ interface GalleryImageGridProps {
   selectionModeActive?: boolean
   onToggleSelection?: (image: GalleryImageDTO) => void
   onRangeSelection?: (startImage: GalleryImageDTO, endImage: GalleryImageDTO) => void
+  /**
+   * Group tiles under folder headers (default). Set to `false` for the
+   * chronological "All images" view: a flat grid is append-only, so a newly
+   * fetched page only adds rows at the end and never inserts rows above the
+   * scroll position (inserting into a folder block that sits above the
+   * viewport was what made the gallery jump while loading).
+   */
+  groupByFolder?: boolean
+}
+
+interface ImageGroup {
+  dirPath: string
+  folderName: string
+  images: GalleryImageDTO[]
 }
 
 export function GalleryImageGrid({
@@ -27,47 +41,49 @@ export function GalleryImageGrid({
   selectionModeActive,
   onToggleSelection,
   onRangeSelection,
+  groupByFolder = true,
 }: GalleryImageGridProps) {
   const { t } = useTranslation()
   const lastShiftImageIdRef = useRef<number | null>(null)
 
-  // Build a lookup from image.id -> its folder group images for shift-range selection
-  const groupImagesMap = useMemo(() => {
-    const map = new Map<number, GalleryImageDTO[]>()
-    for (const image of images) {
-      let group = map.get(image.id)
-      if (!group) {
-        group = images.filter((img) => img.dirPath === image.dirPath)
-        map.set(image.id, group)
-      }
-    }
-    return map
-  }, [images])
+  // Keep the latest props in a ref so `handleSelectToggle` keeps a stable
+  // identity across page appends. A handler that changes when `images` grows
+  // (or a per-tile inline lambda) defeats memo(ImageTile) and re-renders the
+  // whole grid on every page load.
+  const latestRef = useRef({ images, selectedIds, onToggleSelection, onRangeSelection, onImageClick })
+  useEffect(() => {
+    latestRef.current = { images, selectedIds, onToggleSelection, onRangeSelection, onImageClick }
+  }, [images, selectedIds, onToggleSelection, onRangeSelection, onImageClick])
 
-  const handleSelectToggle = useCallback((e: React.MouseEvent | React.KeyboardEvent, image: GalleryImageDTO, index: number) => {
-    if (e.shiftKey && lastShiftImageIdRef.current !== null && onRangeSelection) {
-      const groupImages = groupImagesMap.get(lastShiftImageIdRef.current)
-      const startImage = groupImages?.find((img) => img.id === lastShiftImageIdRef.current)
+  const handleSelectToggle = useCallback((e: React.MouseEvent | React.KeyboardEvent, image: GalleryImageDTO, index?: number) => {
+    const latest = latestRef.current
+    if (e.shiftKey && lastShiftImageIdRef.current !== null && latest.onRangeSelection) {
+      const groupImages = latest.images.filter((img) => img.dirPath === image.dirPath)
+      const startImage = groupImages.find((img) => img.id === lastShiftImageIdRef.current)
       if (startImage && startImage.dirPath === image.dirPath) {
-        onRangeSelection(startImage, image)
+        latest.onRangeSelection(startImage, image)
       }
       return
     }
     if (e.ctrlKey || e.metaKey) {
       lastShiftImageIdRef.current = image.id
-      onToggleSelection?.(image)
+      latest.onToggleSelection?.(image)
       return
     }
-    if (selectedIds !== undefined) {
+    if (latest.selectedIds !== undefined) {
       lastShiftImageIdRef.current = image.id
-      onToggleSelection?.(image)
+      latest.onToggleSelection?.(image)
     } else {
-      onImageClick(image, index)
+      latest.onImageClick(image, index ?? 0)
     }
-  }, [groupImagesMap, onRangeSelection, onToggleSelection, selectedIds, onImageClick])
+  }, [])
 
-  const groupedByFolder = useMemo(() => {
-    const groups: { dirPath: string; folderName: string; images: GalleryImageDTO[] }[] = []
+  const groupedByFolder = useMemo<ImageGroup[]>(() => {
+    if (!groupByFolder) {
+      return [{ dirPath: "", folderName: "", images }]
+    }
+
+    const groups: ImageGroup[] = []
     const map = new Map<string, GalleryImageDTO[]>()
     const order: string[] = []
 
@@ -89,32 +105,35 @@ export function GalleryImageGrid({
     }
 
     return groups
-  }, [images, rootFolders])
+  }, [images, rootFolders, groupByFolder])
 
   return (
-    <div className="space-y-5">
+    <div className={groupByFolder ? "space-y-5" : undefined}>
       {groupedByFolder.map((group) => (
-        <div key={group.dirPath}>
-          <div className="flex items-center gap-2 mb-2 px-0.5">
-            <Folder className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-sm font-medium truncate" title={group.dirPath}>
-              {group.folderName}
-            </span>
-            <span className="text-xs text-muted-foreground shrink-0">
-              {t("gallery.folderImageCount", { count: group.images.length.toString() })}
-            </span>
-          </div>
+        <div key={group.dirPath || "all-images"}>
+          {groupByFolder && (
+            <div className="flex items-center gap-2 mb-2 px-0.5">
+              <Folder className="h-4 w-4 text-muted-foreground shrink-0" />
+              <span className="text-sm font-medium truncate" title={group.dirPath}>
+                {group.folderName}
+              </span>
+              <span className="text-xs text-muted-foreground shrink-0">
+                {t("gallery.folderImageCount", { count: group.images.length.toString() })}
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
             {group.images.map((image, index) => (
               <ImageTile
                 key={image.id}
                 image={image}
-                onClick={(img) => onImageClick(img, index)}
+                index={index}
+                onClick={onImageClick}
                 onImageDownload={onImageDownload}
                 onImageDelete={onImageDelete}
                 selected={selectedIds?.has(image.id)}
                 selectionModeActive={selectionModeActive}
-                onSelectToggle={(e, img) => handleSelectToggle(e, img, index)}
+                onSelectToggle={handleSelectToggle}
               />
             ))}
           </div>

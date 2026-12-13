@@ -85,9 +85,18 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
     setSelectedIds(next)
   }, [selectedIds])
 
-  const handleImageClick = useCallback((image: GalleryImageDTO, index: number) => {
-    onImageClick(image, index, images)
-  }, [onImageClick, images])
+  // Keep the current page in a ref so the click handler stays referentially
+  // stable across page appends. Depending on `images` directly would give the
+  // handler a new identity on every load and defeat memo(ImageTile), forcing a
+  // re-render of the whole grid each time a page arrives.
+  const imagesRef = useRef(images)
+  useEffect(() => {
+    imagesRef.current = images
+  }, [images])
+
+  const handleImageClick = useCallback((image: GalleryImageDTO, index?: number) => {
+    onImageClick(image, index, imagesRef.current)
+  }, [onImageClick])
 
   const handleRangeSelection = useCallback((startImage: GalleryImageDTO, endImage: GalleryImageDTO) => {
     if (startImage.dirPath !== endImage.dirPath) return
@@ -296,6 +305,7 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
                 selectionModeActive={selectedIds.size > 0}
                 onToggleSelection={handleToggleSelection}
                 onRangeSelection={handleRangeSelection}
+                groupByFolder={false}
               />
 
               <div ref={sentinelRef} className="h-4" />

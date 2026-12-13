@@ -247,6 +247,9 @@ export function GalleryGeolocationView({ onImageClick, onImageDownload, onImageD
               onImageDownload={onImageDownload}
               onImageDelete={(image) => onImageDelete?.(image, () => removeGeoImage(image.id))}
             />
+            {/* Sentinel sits before the footer: the footer keeps a constant
+                height in every non-empty state, and this ordering guarantees
+                the sentinel can never be displaced by it. */}
             <div ref={sentinelRef} className="h-4" />
             <PaginationFooter
               isLoading={imagesLoading}

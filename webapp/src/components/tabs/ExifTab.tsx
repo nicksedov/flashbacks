@@ -1,29 +1,15 @@
 import { useCallback, useState } from "react"
-import { toast } from "sonner"
 import { UnifiedLightbox } from "@/components/gallery/UnifiedLightbox"
-import { ExifFoldersView } from "@/components/gallery/ExifFoldersView"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { deleteFiles } from "@/api/endpoints"
-import { useSettings } from "@/providers/useSettings"
-import { useTranslation } from "@/i18n"
+import { ExifMissingImagesView } from "@/components/gallery/ExifMissingImagesView"
+import { DeleteConfirmDialog } from "@/components/gallery/DeleteConfirmDialog"
+import { useDeleteFiles } from "@/hooks/useDeleteFiles"
 import { downloadImage } from "@/lib/download"
 import type { GalleryImageDTO } from "@/types"
 
 export function ExifTab() {
-  const { trashDir } = useSettings()
-  const { t } = useTranslation()
   const [selectedImagePath, setSelectedImagePath] = useState<string | null>(null)
   const [showGeoForm, setShowGeoForm] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<{ image: GalleryImageDTO; removeThumbnail: () => void } | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
 
   const handleImageClick = (image: GalleryImageDTO) => {
     setSelectedImagePath(image.path)
@@ -38,27 +24,23 @@ export function ExifTab() {
     setDeleteConfirm({ image, removeThumbnail })
   }, [])
 
-  const handleConfirmDelete = useCallback(async () => {
-    if (!deleteConfirm) return
-    setIsDeleting(true)
-    try {
-      await deleteFiles({
-        filePaths: [deleteConfirm.image.path],
-        trashDir: trashDir || "",
-      })
-      deleteConfirm.removeThumbnail()
-    } catch (err) {
-      console.error("Failed to delete file:", err)
-      toast.error(t("deleteFiles.errorFailed"))
-    } finally {
-      setIsDeleting(false)
+  // Shared delete workflow (single file).
+  const singleDelete = useDeleteFiles({
+    filePaths: deleteConfirm ? [deleteConfirm.image.path] : [],
+    useTrash: true,
+    onDeleted: () => {
+      deleteConfirm?.removeThumbnail()
       setDeleteConfirm(null)
-    }
-  }, [deleteConfirm, trashDir, t])
+    },
+  })
+
+  const handleConfirmDelete = useCallback(async () => {
+    await singleDelete.confirmDelete()
+  }, [singleDelete])
 
   return (
     <>
-      <ExifFoldersView
+      <ExifMissingImagesView
         onImageClick={handleImageClick}
         onImageDownload={(image) => downloadImage(image.path, image.fileName)}
         onImageDelete={handleImageDelete}
@@ -76,24 +58,14 @@ export function ExifTab() {
         onShowGeoFormChange={setShowGeoForm}
       />
 
-      <Dialog open={!!deleteConfirm} onOpenChange={(open) => !open && setDeleteConfirm(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("gallery.deleteConfirm.title")}</DialogTitle>
-            <DialogDescription>
-              {deleteConfirm && t("gallery.deleteConfirm.description", { fileName: deleteConfirm.image.fileName })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteConfirm(null)} disabled={isDeleting}>
-              {t("gallery.deleteConfirm.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleConfirmDelete} disabled={isDeleting}>
-              {isDeleting ? t("gallery.deleteConfirm.deleting") : t("gallery.deleteConfirm.delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Single delete confirmation dialog (shared contract) */}
+      <DeleteConfirmDialog
+        fileName={deleteConfirm?.image.fileName}
+        open={!!deleteConfirm}
+        onCancel={() => setDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        loading={singleDelete.isDeleting}
+      />
     </>
   )
 }

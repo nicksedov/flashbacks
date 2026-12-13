@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { useTranslation } from "@/i18n"
 import type { CalendarDateGroup } from "@/types"
 import type { GalleryImageDTO } from "@/types"
+import { GridSection } from "./GridSection"
 import { ImageTile } from "./ImageTile"
 
 interface CalendarImageGridProps {
@@ -31,13 +32,14 @@ export function CalendarImageGrid({ groups, onImageClick, onImageDownload, onIma
         const allHaveGps = missingGpsCount === 0
 
         return (
-          <div key={group.date} id={`date-group-${group.date}`} className="mb-6">
-            <div className="flex items-center gap-2 mb-2 px-0.5">
-              <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
-              <span className="text-sm font-medium">{group.label}</span>
-              <span className="text-xs text-muted-foreground shrink-0">
-                ({group.imageCount})
-              </span>
+          <GridSection
+            key={group.date}
+            id={`date-group-${group.date}`}
+            className="mb-6"
+            icon={Calendar}
+            label={group.label}
+            count={`(${group.imageCount})`}
+            action={
               <div className="ml-auto">
                 <Button
                   type="button"
@@ -52,20 +54,19 @@ export function CalendarImageGrid({ groups, onImageClick, onImageDownload, onIma
                   <span className="hidden sm:inline">{t("geo.bulkSetButton")}</span>
                 </Button>
               </div>
-            </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-              {group.images.map((image) => (
-                <ImageTile
-                  key={image.id}
-                  image={image}
-                  onClick={onImageClick}
-                  onImageDownload={onImageDownload}
-                  onImageDelete={handleDelete}
-                  loading={imageLoading}
-                />
-              ))}
-            </div>
-          </div>
+            }
+          >
+            {group.images.map((image) => (
+              <ImageTile
+                key={image.id}
+                image={image}
+                onClick={onImageClick}
+                onImageDownload={onImageDownload}
+                onImageDelete={handleDelete}
+                loading={imageLoading}
+              />
+            ))}
+          </GridSection>
         )
       })}
     </div>

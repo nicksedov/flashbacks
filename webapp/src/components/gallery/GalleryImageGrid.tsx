@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "@/i18n"
 import { Folder } from "lucide-react"
-import { getRelativeFolderName } from "@/lib/paths"
+import { getRelativeFolderName, groupImagesByDirPath } from "@/lib/paths"
+import { GRID_COLUMNS } from "@/lib/constants"
 import type { GalleryImageDTO, GalleryFolderDTO } from "@/types"
+import { GridSection } from "./GridSection"
 import { ImageTile } from "./ImageTile"
 
 interface GalleryImageGridProps {
@@ -83,61 +85,57 @@ export function GalleryImageGrid({
       return [{ dirPath: "", folderName: "", images }]
     }
 
-    const groups: ImageGroup[] = []
-    const map = new Map<string, GalleryImageDTO[]>()
-    const order: string[] = []
-
-    for (const image of images) {
-      const dir = image.dirPath
-      if (!map.has(dir)) {
-        map.set(dir, [])
-        order.push(dir)
-      }
-      map.get(dir)!.push(image)
-    }
-
-    for (const dir of order) {
-      groups.push({
-        dirPath: dir,
-        folderName: getRelativeFolderName(dir, rootFolders),
-        images: map.get(dir)!,
-      })
-    }
-
-    return groups
+    return groupImagesByDirPath(images, (image) => image.dirPath).map((group) => ({
+      dirPath: group.dirPath,
+      folderName: getRelativeFolderName(group.dirPath, rootFolders),
+      images: group.images,
+    }))
   }, [images, rootFolders, groupByFolder])
 
+  if (!groupByFolder) {
+    return (
+      <div className={GRID_COLUMNS}>
+        {images.map((image, index) => (
+          <ImageTile
+            key={image.id}
+            image={image}
+            index={index}
+            onClick={onImageClick}
+            onImageDownload={onImageDownload}
+            onImageDelete={onImageDelete}
+            selected={selectedIds?.has(image.id)}
+            selectionModeActive={selectionModeActive}
+            onSelectToggle={handleSelectToggle}
+          />
+        ))}
+      </div>
+    )
+  }
+
   return (
-    <div className={groupByFolder ? "space-y-5" : undefined}>
+    <div className="space-y-5">
       {groupedByFolder.map((group) => (
-        <div key={group.dirPath || "all-images"}>
-          {groupByFolder && (
-            <div className="flex items-center gap-2 mb-2 px-0.5">
-              <Folder className="h-4 w-4 text-muted-foreground shrink-0" />
-              <span className="text-sm font-medium truncate" title={group.dirPath}>
-                {group.folderName}
-              </span>
-              <span className="text-xs text-muted-foreground shrink-0">
-                {t("gallery.folderImageCount", { count: group.images.length.toString() })}
-              </span>
-            </div>
-          )}
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-            {group.images.map((image, index) => (
-              <ImageTile
-                key={image.id}
-                image={image}
-                index={index}
-                onClick={onImageClick}
-                onImageDownload={onImageDownload}
-                onImageDelete={onImageDelete}
-                selected={selectedIds?.has(image.id)}
-                selectionModeActive={selectionModeActive}
-                onSelectToggle={handleSelectToggle}
-              />
-            ))}
-          </div>
-        </div>
+        <GridSection
+          key={group.dirPath}
+          icon={Folder}
+          label={group.folderName}
+          title={group.dirPath}
+          count={t("gallery.folderImageCount", { count: group.images.length.toString() })}
+        >
+          {group.images.map((image, index) => (
+            <ImageTile
+              key={image.id}
+              image={image}
+              index={index}
+              onClick={onImageClick}
+              onImageDownload={onImageDownload}
+              onImageDelete={onImageDelete}
+              selected={selectedIds?.has(image.id)}
+              selectionModeActive={selectionModeActive}
+              onSelectToggle={handleSelectToggle}
+            />
+          ))}
+        </GridSection>
       ))}
     </div>
   )

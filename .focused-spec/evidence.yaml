@@ -1440,3 +1440,32 @@ scopes:
     face-recognition.catalog-request-network-only:
       evidence:
         - vitest::webapp/src/service-worker.test.ts::service worker > serves API requests from the network without touching the cache
+    design-system.list-state-shared:
+      evidence:
+        - vitest::webapp/src/components/gallery/GalleryAllImagesView.test.tsx::GalleryAllImagesView > renders the shared empty state once the collection is initialized and empty
+        - vitest::webapp/src/components/tabs/OcrTab.test.tsx::OcrTab collection states > renders the shared empty state through CollectionState when no documents exist
+    design-system.list-state-loading-skeleton:
+      evidence:
+        - vitest::webapp/src/components/gallery/GalleryAllImagesView.test.tsx::GalleryAllImagesView > renders the shared collection state for the initial load and empty state
+        - vitest::webapp/src/components/tabs/OcrTab.test.tsx::OcrTab collection states > renders skeletons rather than a spinner during the initial load
+    design-system.list-state-error-banner:
+      evidence:
+        - vitest::webapp/src/components/tabs/OcrTab.test.tsx::OcrTab collection states > renders the shared error banner when the collection load fails
+    design-system.section-grid-same-columns:
+      evidence:
+        - vitest::webapp/src/components/gallery/GridSection.test.tsx::section-grid parity (design-system.section-grid-*) > folder-grouped gallery and trash groups render identical column classes
+    design-system.section-grid-same-header:
+      evidence:
+        - vitest::webapp/src/components/gallery/GridSection.test.tsx::section-grid parity (design-system.section-grid-*) > folder-grouped gallery and trash groups render the same header structure
+    design-system.confirm-single-delete-shared:
+      evidence:
+        - vitest::webapp/src/components/tabs/ExifTab.test.tsx::ExifTab destructive confirmation (design-system.destructive-confirmation) > renders the shared delete confirmation contract with actions disabled while in flight
+        - vitest::webapp/src/components/tabs/GalleryTab.test.tsx::GalleryTab destructive confirmation (design-system.destructive-confirmation) > renders the shared single-delete confirmation and disables actions in flight
+    design-system.confirm-permanent-delete-shared:
+      evidence:
+        - vitest::webapp/src/components/tabs/GalleryTab.test.tsx::GalleryTab destructive confirmation (design-system.destructive-confirmation) > shows the permanent-delete warning before removing when trash is off
+        - vitest::webapp/src/components/delete/DeleteFilesDialog.test.tsx::DeleteFilesDialog > asks for permanent confirmation before deleting when trash is off
+    design-system.confirm-actions-disabled-in-flight:
+      evidence:
+        - vitest::webapp/src/components/tabs/ExifTab.test.tsx::ExifTab destructive confirmation (design-system.destructive-confirmation) > renders the shared delete confirmation contract with actions disabled while in flight
+        - vitest::webapp/src/components/tabs/GalleryTab.test.tsx::GalleryTab destructive confirmation (design-system.destructive-confirmation) > renders the shared single-delete confirmation and disables actions in flight

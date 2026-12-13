@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from "react"
+import { useSettings } from "@/providers/useSettings"
 import { toast } from "sonner"
 import { Toolbar } from "@/components/layout/Toolbar"
 import { DuplicateGroupList } from "@/components/duplicates/DuplicateGroupList"
 import { Pagination } from "@/components/pagination/Pagination"
 import { EmptyState } from "@/components/EmptyState"
 import { ScanProgressBanner } from "@/components/ScanProgressBanner"
-import { DeleteFilesModal } from "@/components/modals/DeleteFilesModal"
+import { DeleteFilesDialog } from "@/components/delete/DeleteFilesDialog"
 import { BatchDeduplicationModal } from "@/components/modals/BatchDeduplicationModal"
 import { useDuplicates } from "@/hooks/useDuplicates"
 import { useSelection } from "@/hooks/useSelection"
@@ -23,11 +24,13 @@ export function DeduplicationTab() {
   const { data, isLoading, error, refetch } = useDuplicates(page, pageSize)
   const selection = useSelection()
   const { status, startPolling, setOnScanComplete } = useScanStatus()
+  const { trashDir } = useSettings()
   const { t } = useTranslation()
 
   // Modals
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [batchModalOpen, setBatchModalOpen] = useState(false)
+  const [dedupUseTrash, setDedupUseTrash] = useState(true)
 
   // Collect all files from current page for folder selection
   const allFiles: FileDTO[] = useMemo(() => {
@@ -129,12 +132,16 @@ export function DeduplicationTab() {
         <EmptyState />
       )}
 
-      <DeleteFilesModal
+      <DeleteFilesDialog
+        count={selection.selectedCount}
         open={deleteModalOpen}
-        onOpenChange={setDeleteModalOpen}
+        onCancel={() => setDeleteModalOpen(false)}
+        onConfirm={() => setDeleteModalOpen(false)}
+        useTrash={dedupUseTrash}
+        onUseTrashChange={setDedupUseTrash}
+        trashDir={trashDir}
         selectedPaths={selection.selectedPaths}
         onSuccess={handleSuccess}
-        onError={handleError}
         onComplete={handleMutationComplete}
       />
 

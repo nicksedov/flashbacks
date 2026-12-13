@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Folder,
   FolderOpen,
+  ImageIcon,
   ArrowUp,
   ChevronRight,
   Home,
@@ -11,11 +12,11 @@ import { useGalleryImages } from "@/hooks/useGalleryImages"
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
 import { fetchSubdirs } from "@/api/endpoints"
 import { useTranslation } from "@/i18n"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ErrorBanner } from "@/components/ui/error-banner"
+import { CollectionState } from "@/components/ui/collection-state"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { getCommonPathPrefix, relativePath } from "@/lib/paths"
+import { GridSection } from "./GridSection"
 import { ImageTile } from "./ImageTile"
 import { EmptyState } from "@/components/EmptyState"
 import type { GalleryImageDTO, SubdirEntry } from "@/types"
@@ -239,82 +240,68 @@ export function GalleryFoldersView(props: GalleryFoldersViewProps) {
         )}
       </div>
 
-      {/* Error state */}
-      {imagesError && <ErrorBanner message={imagesError} />}
-
-      {/* Loading state */}
-      {isLoading && currentPath !== null && (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 w-full rounded-lg" />
-          ))}
-        </div>
-      )}
-
-      {/* Root level: show gallery root folders */}
-      {currentPath === null && !isLoading && (
-        <RootFoldersGrid
-          folders={rootFolders}
-          basePath={basePath}
-          onEnterFolder={handleEnterFolder}
-          emptyText={t("gallery.folders.empty")}
-          emptyHint={t("gallery.emptyHint")}
-        />
-      )}
-
-      {/* Inside folder: show subfolders + images */}
-      {currentPath !== null && !isLoading && subdirs.length === 0 && images.length === 0 && (
-        <EmptyState
-          bordered
-          icon={FolderOpen}
-          title={t("gallery.folders.emptyFolder")}
-        />
-      )}
-
-      {currentPath !== null && !isLoading && (subdirs.length > 0 || images.length > 0) && (
-        <div className="space-y-6">
-          {/* Subdirectories section */}
+      {currentPath === null ? (
+        /* Root level: show gallery root folders (own loading/empty handling) */
+        isLoading ? (
+          <CollectionState
+            initialized={false}
+            isLoading={isLoading}
+            isEmpty={false}
+            className="space-y-3"
+          >
+            <span />
+          </CollectionState>
+        ) : (
+          <RootFoldersGrid
+            folders={rootFolders}
+            basePath={basePath}
+            onEnterFolder={handleEnterFolder}
+            emptyText={t("gallery.folders.empty")}
+            emptyHint={t("gallery.emptyHint")}
+          />
+        )
+      ) : (
+        /* Inside folder: subfolders + images share one collection-state shell */
+        <CollectionState
+          initialized={!isLoading}
+          isLoading={isLoading}
+          error={imagesError}
+          isEmpty={subdirs.length === 0 && images.length === 0}
+          empty={{
+            bordered: true,
+            icon: FolderOpen,
+            title: t("gallery.folders.emptyFolder"),
+          }}
+          sentinelRef={sentinelRef}
+          className="space-y-6"
+        >
           {subdirs.length > 0 && (
-            <div>
-              <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                {t("gallery.folders.subfolders")}
-              </h3>
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-                {subdirs.map((subdir) => (
-                  <FolderTile
-                    key={subdir.path}
-                    name={subdir.name}
-                    path={subdir.path}
-                    onEnter={handleEnterFolder}
-                  />
-                ))}
-              </div>
-            </div>
+            <GridSection icon={Folder} label={t("gallery.folders.subfolders")} count="">
+              {subdirs.map((subdir) => (
+                <FolderTile
+                  key={subdir.path}
+                  name={subdir.name}
+                  path={subdir.path}
+                  onEnter={handleEnterFolder}
+                />
+              ))}
+            </GridSection>
           )}
 
-          {/* Images section */}
           {images.length > 0 && (
-            <div>
-              <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                {t("gallery.folders.imagesCount", { count: totalImages })}
-              </h3>
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-                {images.map((image) => (
-                  <ImageTile
-                    key={image.id}
-                    image={image}
-                    onClick={onImageClick}
-                    onImageDownload={onImageDownload}
-                    onImageDelete={onImageDelete ? () => onImageDelete(image, () => removeImage(image.id)) : undefined}
-                  />
-                ))}
-              </div>
-
-              {/* Sentinel for automatic infinite scroll */}
-              <div ref={sentinelRef} className="h-4" />
-            </div>
+            <GridSection icon={ImageIcon} label={t("gallery.folders.imagesCount", { count: totalImages })} count="">
+              {images.map((image) => (
+                <ImageTile
+                  key={image.id}
+                  image={image}
+                  onClick={onImageClick}
+                  onImageDownload={onImageDownload}
+                  onImageDelete={onImageDelete ? () => onImageDelete(image, () => removeImage(image.id)) : undefined}
+                />
+              ))}
+            </GridSection>
           )}
-        </div>
+        </CollectionState>
       )}
     </div>
   )
@@ -345,27 +332,22 @@ function RootFoldersGrid({ folders, basePath, onEnterFolder, emptyText, emptyHin
   }
 
   return (
-    <div>
-      <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-        {t("gallery.folders.rootFolders")}
-      </h3>
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-        {folders.map((folder) => {
-          const displayName = basePath
-            ? relativePath(folder.path, basePath) || folder.path.split("/").filter(Boolean).pop() || folder.path
-            : folder.path.split("/").filter(Boolean).pop() || folder.path
-          return (
-            <FolderTile
-              key={folder.id}
-              name={displayName}
-              path={folder.path}
-              fileCount={folder.fileCount}
-              onEnter={onEnterFolder}
-            />
-          )
-        })}
-      </div>
-    </div>
+    <GridSection icon={Folder} label={t("gallery.folders.rootFolders")} count="">
+      {folders.map((folder) => {
+        const displayName = basePath
+          ? relativePath(folder.path, basePath) || folder.path.split("/").filter(Boolean).pop() || folder.path
+          : folder.path.split("/").filter(Boolean).pop() || folder.path
+        return (
+          <FolderTile
+            key={folder.id}
+            name={displayName}
+            path={folder.path}
+            fileCount={folder.fileCount}
+            onEnter={onEnterFolder}
+          />
+        )
+      })}
+    </GridSection>
   )
 }
 

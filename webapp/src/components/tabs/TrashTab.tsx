@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useState } from "react"
 import { toast } from "sonner"
 import { useTranslation } from "@/i18n"
-import { ErrorBanner } from "@/components/ui/error-banner"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { Skeleton } from "@/components/ui/skeleton"
+import { CollectionState } from "@/components/ui/collection-state"
 import { ViewHeader } from "@/components/ui/view-header"
-import { PaginationFooter } from "@/components/ui/pagination-footer"
-import { EmptyState } from "@/components/EmptyState"
+import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
 import { Trash2, FolderOpen } from "lucide-react"
 import { cleanTrash, restoreTrashFile } from "@/api/endpoints"
 import { useTrashItems } from "@/hooks/useTrashItems"
@@ -21,26 +19,12 @@ export function TrashTab() {
   const [isCleaning, setIsCleaning] = useState(false)
   const [lightboxItem, setLightboxItem] = useState<TrashItemDTO | null>(null)
   const [restoringId, setRestoringId] = useState<number | null>(null)
-  const sentinelRef = useRef<HTMLDivElement>(null)
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && trash.hasMore && !trash.isLoading) {
-          void trash.loadMore()
-        }
-      },
-      { threshold: 0.1 }
-    )
-
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trash.hasMore, trash.isLoading, trash.loadMore])
+  // Infinite scroll sentinel (shared observer hook; threshold 0.1 as before)
+  const sentinelRef = useIntersectionObserver({
+    onIntersect: () => void trash.loadMore(),
+    enabled: trash.hasMore && !trash.isLoading,
+    dependencies: [trash.hasMore, trash.isLoading, trash.loadMore],
+  })
 
   const handleRestore = useCallback(
     async (item: TrashItemDTO) => {
@@ -97,41 +81,28 @@ export function TrashTab() {
         )}
       </div>
 
-      {trash.error && <ErrorBanner message={trash.error} />}
-
-      {!trash.initialized ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 w-full rounded-lg" />
-          ))}
-        </div>
-      ) : trash.groups.length === 0 ? (
-        <EmptyState
-          bordered
-          icon={FolderOpen}
-          title={t("trashTab.empty")}
-          description={t("trashTab.emptyHint")}
+      <CollectionState
+        initialized={trash.initialized}
+        isLoading={trash.isLoading}
+        error={trash.error}
+        isEmpty={trash.groups.length === 0}
+        empty={{
+          bordered: true,
+          icon: FolderOpen,
+          title: t("trashTab.empty"),
+          description: t("trashTab.emptyHint"),
+        }}
+        sentinelRef={sentinelRef}
+        hasMore={trash.hasMore}
+        totalCount={trash.totalItems}
+        className="space-y-4"
+      >
+        <TrashTileGrid
+          groups={trash.groups}
+          onView={setLightboxItem}
+          onRestore={(item) => void handleRestore(item)}
         />
-      ) : (
-        <>
-          <TrashTileGrid
-            groups={trash.groups}
-            onView={setLightboxItem}
-            onRestore={(item) => void handleRestore(item)}
-          />
-
-          {/* Sentinel sits before the footer: the footer keeps a constant
-              height in every non-empty state, and this ordering guarantees the
-              sentinel can never be displaced by it. */}
-          <div ref={sentinelRef} className="h-4" />
-
-          <PaginationFooter
-            isLoading={trash.isLoading}
-            hasMore={trash.hasMore}
-            totalCount={trash.totalItems}
-          />
-        </>
-      )}
+      </CollectionState>
 
       <ConfirmDialog
         open={cleanAllOpen}

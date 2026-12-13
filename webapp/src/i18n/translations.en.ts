@@ -319,6 +319,8 @@ export const translationsEn = {
   "lightbox.title": "Image preview",
   "lightbox.description": "View image with metadata",
   "lightbox.alt": "Full size preview",
+  "lightbox.nav.prev": "Previous image",
+  "lightbox.nav.next": "Next image",
   "lightbox.tab.ai": "AI Assistant",
   "lightbox.tab.exif": "Details",
   "lightbox.tab.ocr": "OCR",

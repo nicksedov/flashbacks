@@ -319,6 +319,8 @@ export const translationsRu = {
   "lightbox.title": "Просмотр изображения",
   "lightbox.description": "Просмотр изображения с метаданными",
   "lightbox.alt": "Полноразмерный просмотр",
+  "lightbox.nav.prev": "Предыдущее изображение",
+  "lightbox.nav.next": "Следующее изображение",
   "lightbox.tab.ai": "ИИ-ассистент",
   "lightbox.tab.exif": "Детали",
   "lightbox.tab.ocr": "OCR",

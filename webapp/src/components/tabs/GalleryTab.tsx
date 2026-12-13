@@ -33,6 +33,7 @@ export function GalleryTab({ galleryMode }: GalleryTabProps) {
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
   const [lightboxMode, setLightboxMode] = useState<LightboxMode>("ai")
   const [showGeoForm, setShowGeoForm] = useState(false)
+  const [currentImages, setCurrentImages] = useState<GalleryImageDTO[]>([])
 
   // Single delete state
   const [deleteConfirm, setDeleteConfirm] = useState<{ fileName: string; path: string } | null>(null)
@@ -45,9 +46,10 @@ export function GalleryTab({ galleryMode }: GalleryTabProps) {
   const [bulkUseTrash, setBulkUseTrash] = useState(true)
   const [permanentConfirmOpen, setPermanentConfirmOpen] = useState(false)
 
-  const handleImageClick = useCallback((image: GalleryImageDTO) => {
+  const handleImageClick = useCallback((image: GalleryImageDTO, _index?: number, images?: GalleryImageDTO[]) => {
     setLightboxImage(image.path)
     setLightboxMode("ai")
+    if (images) setCurrentImages(images)
   }, [])
 
   const handleImageDownload = useCallback((image: GalleryImageDTO) => {
@@ -156,6 +158,19 @@ export function GalleryTab({ galleryMode }: GalleryTabProps) {
         }}
         showGeoForm={showGeoForm}
         onShowGeoFormChange={setShowGeoForm}
+        imagePaths={currentImages.map(img => img.path)}
+        onNavigatePrev={() => {
+          const currentIndex = currentImages.findIndex(img => img.path === lightboxImage)
+          if (currentIndex > 0) {
+            setLightboxImage(currentImages[currentIndex - 1].path)
+          }
+        }}
+        onNavigateNext={() => {
+          const currentIndex = currentImages.findIndex(img => img.path === lightboxImage)
+          if (currentIndex >= 0 && currentIndex < currentImages.length - 1) {
+            setLightboxImage(currentImages[currentIndex + 1].path)
+          }
+        }}
       />
 
       {/* Single delete confirmation dialog */}

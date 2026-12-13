@@ -7,7 +7,7 @@ import { ImageTile } from "./ImageTile"
 
 interface GalleryImageGridProps {
   images: GalleryImageDTO[]
-  onImageClick: (image: GalleryImageDTO) => void
+  onImageClick: (image: GalleryImageDTO, index: number) => void
   onImageDownload?: (image: GalleryImageDTO) => void
   onImageDelete?: (image: GalleryImageDTO) => void
   rootFolders?: GalleryFolderDTO[]
@@ -44,7 +44,7 @@ export function GalleryImageGrid({
     return map
   }, [images])
 
-  const handleSelectToggle = useCallback((e: React.MouseEvent | React.KeyboardEvent, image: GalleryImageDTO) => {
+  const handleSelectToggle = useCallback((e: React.MouseEvent | React.KeyboardEvent, image: GalleryImageDTO, index: number) => {
     if (e.shiftKey && lastShiftImageIdRef.current !== null && onRangeSelection) {
       const groupImages = groupImagesMap.get(lastShiftImageIdRef.current)
       const startImage = groupImages?.find((img) => img.id === lastShiftImageIdRef.current)
@@ -62,7 +62,7 @@ export function GalleryImageGrid({
       lastShiftImageIdRef.current = image.id
       onToggleSelection?.(image)
     } else {
-      onImageClick(image)
+      onImageClick(image, index)
     }
   }, [groupImagesMap, onRangeSelection, onToggleSelection, selectedIds, onImageClick])
 
@@ -105,16 +105,16 @@ export function GalleryImageGrid({
             </span>
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-1.5">
-            {group.images.map((image) => (
+            {group.images.map((image, index) => (
               <ImageTile
                 key={image.id}
                 image={image}
-                onClick={onImageClick}
+                onClick={(img) => onImageClick(img, index)}
                 onImageDownload={onImageDownload}
                 onImageDelete={onImageDelete}
                 selected={selectedIds?.has(image.id)}
                 selectionModeActive={selectionModeActive}
-                onSelectToggle={handleSelectToggle}
+                onSelectToggle={(e, img) => handleSelectToggle(e, img, index)}
               />
             ))}
           </div>

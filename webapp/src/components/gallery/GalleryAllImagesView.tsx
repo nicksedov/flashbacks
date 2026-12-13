@@ -20,7 +20,7 @@ import { moveFiles } from "@/api/endpoints"
 import type { GalleryImageDTO } from "@/types"
 
 interface GalleryAllImagesViewProps {
-  onImageClick: (image: GalleryImageDTO) => void
+  onImageClick: (image: GalleryImageDTO, index?: number, images?: GalleryImageDTO[]) => void
   onImageDownload?: (image: GalleryImageDTO) => void
   onImageDelete?: (image: GalleryImageDTO, removeThumbnail: () => void) => void
   onBulkDelete?: (selectedImages: GalleryImageDTO[], cleanup: () => void) => void
@@ -85,9 +85,9 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
     setSelectedIds(next)
   }, [selectedIds])
 
-  const handleImageClick = useCallback((image: GalleryImageDTO) => {
-    onImageClick(image)
-  }, [onImageClick])
+  const handleImageClick = useCallback((image: GalleryImageDTO, index: number) => {
+    onImageClick(image, index, images)
+  }, [onImageClick, images])
 
   const handleRangeSelection = useCallback((startImage: GalleryImageDTO, endImage: GalleryImageDTO) => {
     if (startImage.dirPath !== endImage.dirPath) return

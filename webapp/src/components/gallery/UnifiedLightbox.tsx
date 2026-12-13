@@ -46,6 +46,7 @@ import { showToastError } from "@/lib/toast-utils"
 import type { ImageFaceDTO, ImageMetadataDTO, PersonDTO } from "@/types"
 import { LightboxTabBar } from "./lightbox/lightboxChrome"
 import type { LightboxMode } from "./lightbox/lightboxChrome"
+import { LightboxNavigation } from "./lightbox/LightboxNavigation"
 
 export type { LightboxMode }
 
@@ -57,6 +58,12 @@ interface UnifiedLightboxProps {
   onShowGeoFormChange?: (show: boolean) => void
   /** Called after a catalog correction, so a host view can reload its people. */
   onPeopleChanged?: () => void
+  /** Ordered image paths of the host view; enables the prev/next chevrons. */
+  imagePaths?: string[]
+  /** Navigate to the previous image in the host view's order. */
+  onNavigatePrev?: () => void
+  /** Navigate to the next image in the host view's order. */
+  onNavigateNext?: () => void
 }
 
 export function UnifiedLightbox({
@@ -66,8 +73,31 @@ export function UnifiedLightbox({
   showGeoForm,
   onShowGeoFormChange,
   onPeopleChanged,
+  imagePaths = [],
+  onNavigatePrev,
+  onNavigateNext,
 }: UnifiedLightboxProps) {
   const { t, language } = useTranslation()
+  
+  // Keyboard navigation effect
+  useEffect(() => {
+    if (!imagePath || imagePaths.length <= 1) return
+    
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const currentIndex = imagePaths.indexOf(imagePath)
+      
+      if (e.key === "ArrowLeft" && currentIndex > 0 && onNavigatePrev) {
+        e.preventDefault()
+        onNavigatePrev()
+      } else if (e.key === "ArrowRight" && currentIndex < imagePaths.length - 1 && onNavigateNext) {
+        e.preventDefault()
+        onNavigateNext()
+      }
+    }
+    
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [imagePath, imagePaths, onNavigatePrev, onNavigateNext])
   const [activeMode, setActiveMode] = useState<LightboxMode>(initialMode)
   const [internalShowGeoForm, setInternalShowGeoForm] = useState(false)
   const [standardImageLoaded, setStandardImageLoaded] = useState(false)
@@ -560,6 +590,14 @@ export function UnifiedLightbox({
           />
         ) : enhancedPath ? (
           <div className="flex-1 flex items-center justify-center bg-black min-h-[300px] min-w-0 h-full relative p-4">
+            {imagePaths.length > 1 && (
+              <LightboxNavigation
+                onPrev={onNavigatePrev ?? (() => {})}
+                onNext={onNavigateNext ?? (() => {})}
+                hasPrev={imagePaths.indexOf(imagePath) > 0}
+                hasNext={imagePaths.indexOf(imagePath) < imagePaths.length - 1}
+              />
+            )}
             <ImageCompareSlider
               originalUrl={standardImageUrl}
               enhancedUrl={enhancedImageUrl}
@@ -573,6 +611,14 @@ export function UnifiedLightbox({
           </div>
         ) : (
           <div className="flex-1 flex items-center justify-center bg-black min-h-[300px] min-w-0 h-full relative">
+            {imagePaths.length > 1 && (
+              <LightboxNavigation
+                onPrev={onNavigatePrev ?? (() => {})}
+                onNext={onNavigateNext ?? (() => {})}
+                hasPrev={imagePaths.indexOf(imagePath) > 0}
+                hasNext={imagePaths.indexOf(imagePath) < imagePaths.length - 1}
+              />
+            )}
             {!standardImageLoaded && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />

@@ -116,7 +116,19 @@ func (s *FaceThumbnailService) IsEnabled() bool {
 // The cache key includes face id, image path, image mtime, box geometry, padding,
 // and output configuration to ensure stale-proof caching.
 // When the cache is disabled, the thumbnail is generated without caching.
+// The orientation parameter is the EXIF orientation probe result; pass 0 to read
+// the orientation from the image file itself (recommended for production use).
 func (s *FaceThumbnailService) GetOrGenerateFaceThumbnail(faceID uint, imagePath string, boxX, boxY, boxW, boxH float32, orientation int) (string, error) {
+	// Read orientation from the file if not provided by the caller
+	if orientation == 0 {
+		var err error
+		orientation, err = ReadExifOrientationFromFile(imagePath)
+		if err != nil {
+			// Non-fatal: fall back to identity orientation (no rotation applied)
+			orientation = 1
+		}
+	}
+
 	// If cache is disabled, just generate without caching
 	if !s.cfg.Enabled || !s.initialized {
 		return s.GenerateFaceThumbnail(faceID, imagePath, boxX, boxY, boxW, boxH, orientation)

@@ -2,6 +2,7 @@ package thumbnail
 
 import (
 	"encoding/binary"
+	"fmt"
 	"image"
 	"io"
 	"os"
@@ -57,6 +58,21 @@ func readExifOrientation(file *os.File) int {
 	default:
 		return 0
 	}
+}
+
+// ReadExifOrientationFromFile opens the image file at the given path and returns
+// its EXIF Orientation value (1-8), or 0 when the file has no orientation tag or
+// cannot be parsed. This is a convenience wrapper for callers that have only
+// the file path.
+func ReadExifOrientationFromFile(imagePath string) (int, error) {
+	file, err := os.Open(imagePath)
+	if err != nil {
+		return 0, fmt.Errorf("failed to open image for orientation probe: %w", err)
+	}
+	defer file.Close()
+
+	orientation := readExifOrientation(file)
+	return orientation, nil
 }
 
 // readJPEGOrientation walks the JPEG segment headers from the SOI marker and

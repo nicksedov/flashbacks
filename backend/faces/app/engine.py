@@ -41,6 +41,7 @@ from app.config import (
     QUALITY_WEIGHT_POSE,
     QUALITY_WEIGHT_SHARPNESS,
     QUALITY_YAW_SQUASH_DEG,
+    MODEL_NAME_DEFAULT,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
@@ -160,7 +161,7 @@ class FaceEngine:
 
     def __init__(
         self,
-        name: str = "buffalo_l",
+        name: str = MODEL_NAME_DEFAULT,
         providers: Optional[Sequence[str]] = None,
         settings: Optional[FaceSettings] = None,
         available: Optional[Sequence[str]] = None,

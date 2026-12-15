@@ -114,6 +114,15 @@ CLUSTER_SPLIT_MAX_SIMILARITY = 0.9
 CLUSTER_ALGO = "graph-v1"
 CLUSTER_ALGOS = ("graph-v1", "graph-v2")
 
+#: InsightFace model pack loaded by the engine, selected with ``FACES_MODEL_NAME``.
+#: ``buffalo_l`` ships the w600k_r50 (ResNet50) recognizer and is the calibrated
+#: default; ``buffalo_l+glint360k`` swaps in the larger Glint360K-trained
+#: recognizer, ``buffalo_xl`` the ResNet200 one. Any pack name InsightFace
+#: accepts is valid — the value is passed through to ``FaceAnalysis(name=...)``.
+#: Switching packs changes every embedding vector: existing stored vectors were
+#: produced by a different model and must be recomputed before clustering.
+MODEL_NAME_DEFAULT = "buffalo_l"
+
 #: Embedding-preprocessing variants, selected with ``FACES_PREPROCESS``.
 #: ``none`` is byte-for-byte today's pipeline; ``manual`` is the control
 #: variant that reproduces InsightFace's internal align+recognize path
@@ -258,6 +267,8 @@ class FaceSettings:
     #: Quality gating of clustering: ``off`` (labels never depend on quality
     #: scores) or ``on`` (below-floor faces cannot found, anchor or merge).
     quality_gate: str = QUALITY_GATE_DEFAULT
+    #: InsightFace model pack the engine loads (passed to ``FaceAnalysis``).
+    model_name: str = MODEL_NAME_DEFAULT
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "FaceSettings":
@@ -295,6 +306,7 @@ class FaceSettings:
                 QUALITY_GATE_DEFAULT,
                 QUALITY_GATE_VARIANTS,
             ),
+            model_name=source.get("FACES_MODEL_NAME", "").strip() or MODEL_NAME_DEFAULT,
         )
 
 

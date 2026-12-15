@@ -160,6 +160,7 @@ func (s *Server) SetupRouter(authMiddleware *middleware.AuthMiddleware, csrfProt
 			protected.GET("/faces/status", s.handleGetFacesStatus)
 			protected.POST("/faces/start", s.handleStartFaces)
 			protected.POST("/faces/stop", s.handleStopFaces)
+			protected.GET("/face-thumbnail", s.handleFaceThumbnail)
 
 			// Embedding backfill endpoints
 			protected.GET("/embedding/status", s.handleEmbeddingStatus)

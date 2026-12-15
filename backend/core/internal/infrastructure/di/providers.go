@@ -54,6 +54,7 @@ var CoreSet = wire.NewSet(
 	ProvideOcrClient,
 	ProvideThumbnailConfig,
 	ProvideThumbnailProvider,
+	ProvideFaceThumbnailService,
 	ProvideLLMFactory,
 	ProvideMaxMegapixels,
 	ProvideImageFileRepo,
@@ -180,6 +181,25 @@ func ProvideThumbnailProvider(tcConfig *thumbnail.Config) thumbnail.ThumbnailPro
 		return nil
 	}
 	return svc
+}
+
+// ProvideFaceThumbnailService creates the face thumbnail service.
+func ProvideFaceThumbnailService(tcConfig *thumbnail.Config) (*thumbnail.FaceThumbnailService, error) {
+	faceCfg := &thumbnail.FaceThumbnailConfig{
+		CacheDir: tcConfig.CacheDir,
+		MaxSize:  tcConfig.MaxSize,
+		Quality:  tcConfig.Quality,
+		Enabled:  tcConfig.Enabled,
+		Format:   tcConfig.Format,
+	}
+	svc, err := thumbnail.NewFaceThumbnailService(faceCfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := svc.Start(); err != nil {
+		return nil, err
+	}
+	return svc, nil
 }
 
 // ProvideLLMFactory creates the LLM client factory.

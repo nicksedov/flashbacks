@@ -116,6 +116,10 @@ export function fetchThumbnail(path: string): Promise<ThumbnailResponse> {
   return apiGet<ThumbnailResponse>("/api/thumbnail", { path })
 }
 
+export function fetchFaceThumbnail(faceId: number): Promise<{ thumbnail: string }> {
+  return apiGet<{ thumbnail: string }>("/api/face-thumbnail", { faceId: faceId.toString() })
+}
+
 export function deleteFiles(req: DeleteFilesRequest): Promise<DeleteFilesResponse> {
   return apiPost<DeleteFilesResponse>("/api/delete-files", req)
 }

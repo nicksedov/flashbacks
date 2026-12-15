@@ -26,6 +26,7 @@ import {
 } from "@/components/people/PeopleDialogs"
 import type { PersonNameConflictMode } from "@/components/people/PeopleDialogs"
 import { UnassignedFacesView } from "@/components/people/UnassignedFacesView"
+import { PersonCoverThumbnail } from "@/components/people/PersonCoverThumbnail"
 
 /**
  * Resolve the file path of a person's cover thumbnail.
@@ -559,13 +560,7 @@ export function PeopleTab() {
                       onClick={() => handleSelect(person)}
                     >
                       <div className="aspect-square w-full bg-muted">
-                        {coverPath(person) ? (
-                          <LazyThumbnail
-                            path={coverPath(person)}
-                            fileName={name}
-                            loadingIcon="spinner"
-                          />
-                        ) : null}
+                        <PersonCoverThumbnail person={person} fallbackPath={coverPath(person)} />
                       </div>
                       <div className="p-2">
                         <p className="truncate text-sm font-medium">{name}</p>

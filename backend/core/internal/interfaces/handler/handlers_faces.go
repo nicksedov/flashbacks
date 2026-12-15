@@ -56,6 +56,7 @@ func (s *Server) personDTOs(people []domain.Person) []dto.PersonDTO {
 			Name:           person.Name,
 			PhotoCount:     int(photoCount),
 			CoverThumbnail: s.coverThumbnail(person.CoverFaceID),
+			CoverFaceID:    derefUint(person.CoverFaceID),
 		})
 	}
 	return dtos
@@ -400,6 +401,7 @@ func (s *Server) personDTO(person *domain.Person) dto.PersonDTO {
 		Name:           person.Name,
 		PhotoCount:     int(photoCount),
 		CoverThumbnail: s.coverThumbnail(person.CoverFaceID),
+		CoverFaceID:    derefUint(person.CoverFaceID),
 	}
 }
 
@@ -463,4 +465,63 @@ func (s *Server) personName(cache map[uint]string, personID uint) string {
 	}
 	cache[personID] = name
 	return name
+}
+
+// derefUint safely dereferences a uint pointer, returning 0 if nil.
+func derefUint(p *uint) uint {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// handleFaceThumbnail returns a face-focused thumbnail for the given face ID.
+func (s *Server) handleFaceThumbnail(c *gin.Context) {
+	faceIDStr := c.Query("faceId")
+	if faceIDStr == "" {
+		c.JSON(http.StatusBadRequest, i18n.ErrorResponse(i18n.MsgPeopleInvalidInput))
+		return
+	}
+
+	faceID, err := strconv.ParseUint(faceIDStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, i18n.ErrorResponse(i18n.MsgPeopleInvalidInput))
+		return
+	}
+
+	// Find the face
+	face, err := s.faceRepo.FindByID(uint(faceID))
+	if err != nil {
+		c.JSON(http.StatusNotFound, i18n.ErrorResponse(i18n.MsgPeopleInvalidInput))
+		return
+	}
+
+	// Find the image file to get the path
+	imageFile, err := s.imageFileRepo.FindByID(face.ImageFileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgAuthInternalError))
+		return
+	}
+
+	// Generate the face thumbnail
+	if s.faceThumbnailService == nil {
+		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgAuthInternalError))
+		return
+	}
+
+	thumbnailURL, err := s.faceThumbnailService.GetOrGenerateFaceThumbnail(
+		uint(faceID),
+		imageFile.Path,
+		float32(face.X),
+		float32(face.Y),
+		float32(face.Width),
+		float32(face.Height),
+		1, // orientation - will be read from image file
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgImageThumbnailFailed))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"thumbnail": thumbnailURL})
 }

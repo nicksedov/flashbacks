@@ -31,32 +31,33 @@ import (
 type ServerDeps struct {
 	DB *gorm.DB // kept for services that still need raw DB access (scan, sync, etc.)
 
-	Config              *config.AppConfig
-	ScanManager         *imaging.ScanManager
-	OcrManager          *imaging.OcrManager
-	LlmOcrService       *imaging.LlmOcrService
-	BackgroundSync      *imaging.BackgroundSyncManager
-	TagScanManager      *imaging.TagScanManager
-	EmbeddingBackfill   *imaging.EmbeddingBackfillManager
-	FaceRecognition     *recognition.Manager
-	LlmCatalog          *catalog.Service
-	ThumbnailProvider   thumbnail.ThumbnailProvider
-	ThumbnailBatch      *helpers.ThumbnailBatch
-	OcrClient           ocr.Client
-	ClusterStorage      *geo.ClusterStorage
-	GalleryAccess       *helpers.GalleryAccess
-	SettingsLoader      *helpers.SettingsLoader
-	LlmFactory          *helpers.LLMFactory
-	FileMover           *helpers.FileMover
-	I18n                *i18n.Service
-	GeolocationService  *geocoder.GeolocationService
-	Nominatim           *geocoder.NominatimClient
-	McpServer           *mcpserver.FlashbacksMCPServer
-	Agent               *agent.Agent
-	AgentConfig         agent.AgentConfig
-	ConversationService *agent.ConversationService
-	ExifClient          imaging.ExifClient
-	PeopleCatalog       *people.Catalog
+	Config               *config.AppConfig
+	ScanManager          *imaging.ScanManager
+	OcrManager           *imaging.OcrManager
+	LlmOcrService        *imaging.LlmOcrService
+	BackgroundSync       *imaging.BackgroundSyncManager
+	TagScanManager       *imaging.TagScanManager
+	EmbeddingBackfill    *imaging.EmbeddingBackfillManager
+	FaceRecognition      *recognition.Manager
+	LlmCatalog           *catalog.Service
+	ThumbnailProvider    thumbnail.ThumbnailProvider
+	FaceThumbnailService *thumbnail.FaceThumbnailService
+	ThumbnailBatch       *helpers.ThumbnailBatch
+	OcrClient            ocr.Client
+	ClusterStorage       *geo.ClusterStorage
+	GalleryAccess        *helpers.GalleryAccess
+	SettingsLoader       *helpers.SettingsLoader
+	LlmFactory           *helpers.LLMFactory
+	FileMover            *helpers.FileMover
+	I18n                 *i18n.Service
+	GeolocationService   *geocoder.GeolocationService
+	Nominatim            *geocoder.NominatimClient
+	McpServer            *mcpserver.FlashbacksMCPServer
+	Agent                *agent.Agent
+	AgentConfig          agent.AgentConfig
+	ConversationService  *agent.ConversationService
+	ExifClient           imaging.ExifClient
+	PeopleCatalog        *people.Catalog
 
 	// Repositories (data access layer — no direct DB access in handlers)
 	ImageFileRepo     repository.ImageFileRepository
@@ -75,33 +76,34 @@ type ServerDeps struct {
 
 // Server holds the application state
 type Server struct {
-	db                  *gorm.DB
-	thumbnailProvider   thumbnail.ThumbnailProvider
-	thumbnailBatch      *helpers.ThumbnailBatch
-	scanManager         *imaging.ScanManager
-	ocrManager          *imaging.OcrManager
-	llmOcrService       *imaging.LlmOcrService
-	backgroundSync      *imaging.BackgroundSyncManager
-	tagScanManager      *imaging.TagScanManager
-	embeddingBackfill   *imaging.EmbeddingBackfillManager
-	faceRecognition     *recognition.Manager
-	llmCatalog          *catalog.Service
-	config              *config.AppConfig
-	ocrClient           ocr.Client
-	clusterStorage      *geo.ClusterStorage
-	galleryAccess       *helpers.GalleryAccess
-	settingsLoader      *helpers.SettingsLoader
-	llmFactory          *helpers.LLMFactory
-	fileMover           *helpers.FileMover
-	i18n                *i18n.Service
-	geolocationService  *geocoder.GeolocationService
-	nominatim           *geocoder.NominatimClient
-	mcpServer           *mcpserver.FlashbacksMCPServer
-	agent               *agent.Agent
-	agentConfig         agent.AgentConfig
-	conversationService *agent.ConversationService
-	exifClient          imaging.ExifClient
-	peopleCatalog       *people.Catalog
+	db                   *gorm.DB
+	thumbnailProvider    thumbnail.ThumbnailProvider
+	faceThumbnailService *thumbnail.FaceThumbnailService
+	thumbnailBatch       *helpers.ThumbnailBatch
+	scanManager          *imaging.ScanManager
+	ocrManager           *imaging.OcrManager
+	llmOcrService        *imaging.LlmOcrService
+	backgroundSync       *imaging.BackgroundSyncManager
+	tagScanManager       *imaging.TagScanManager
+	embeddingBackfill    *imaging.EmbeddingBackfillManager
+	faceRecognition      *recognition.Manager
+	llmCatalog           *catalog.Service
+	config               *config.AppConfig
+	ocrClient            ocr.Client
+	clusterStorage       *geo.ClusterStorage
+	galleryAccess        *helpers.GalleryAccess
+	settingsLoader       *helpers.SettingsLoader
+	llmFactory           *helpers.LLMFactory
+	fileMover            *helpers.FileMover
+	i18n                 *i18n.Service
+	geolocationService   *geocoder.GeolocationService
+	nominatim            *geocoder.NominatimClient
+	mcpServer            *mcpserver.FlashbacksMCPServer
+	agent                *agent.Agent
+	agentConfig          agent.AgentConfig
+	conversationService  *agent.ConversationService
+	exifClient           imaging.ExifClient
+	peopleCatalog        *people.Catalog
 
 	// Repositories — handlers use these instead of s.db directly
 	imageFileRepo     repository.ImageFileRepository
@@ -122,45 +124,46 @@ type Server struct {
 // All dependencies are injected via Wire — no internal construction.
 func NewServer(deps ServerDeps) *Server {
 	return &Server{
-		db:                  deps.DB,
-		thumbnailProvider:   deps.ThumbnailProvider,
-		thumbnailBatch:      deps.ThumbnailBatch,
-		scanManager:         deps.ScanManager,
-		ocrManager:          deps.OcrManager,
-		llmOcrService:       deps.LlmOcrService,
-		backgroundSync:      deps.BackgroundSync,
-		tagScanManager:      deps.TagScanManager,
-		embeddingBackfill:   deps.EmbeddingBackfill,
-		faceRecognition:     deps.FaceRecognition,
-		llmCatalog:          deps.LlmCatalog,
-		config:              deps.Config,
-		ocrClient:           deps.OcrClient,
-		clusterStorage:      deps.ClusterStorage,
-		galleryAccess:       deps.GalleryAccess,
-		settingsLoader:      deps.SettingsLoader,
-		llmFactory:          deps.LlmFactory,
-		fileMover:           deps.FileMover,
-		i18n:                deps.I18n,
-		geolocationService:  deps.GeolocationService,
-		nominatim:           deps.Nominatim,
-		mcpServer:           deps.McpServer,
-		agent:               deps.Agent,
-		agentConfig:         deps.AgentConfig,
-		conversationService: deps.ConversationService,
-		exifClient:          deps.ExifClient,
-		peopleCatalog:       deps.PeopleCatalog,
-		imageFileRepo:       deps.ImageFileRepo,
-		galleryFolderRepo:   deps.GalleryFolderRepo,
-		llmRepo:             deps.LlmRepo,
-		metadataRepo:        deps.MetadataRepo,
-		ocrRepo:             deps.OcrRepo,
-		imageTagRepo:        deps.ImageTagRepo,
-		appSettingsRepo:     deps.AppSettingsRepo,
-		userSettingsRepo:    deps.UserSettingsRepo,
-		syncHistoryRepo:     deps.SyncHistoryRepo,
-		scheduleRepo:        deps.ScheduleRepo,
-		personRepo:          deps.PersonRepo,
-		faceRepo:            deps.FaceRepo,
+		db:                   deps.DB,
+		thumbnailProvider:    deps.ThumbnailProvider,
+		faceThumbnailService: deps.FaceThumbnailService,
+		thumbnailBatch:       deps.ThumbnailBatch,
+		scanManager:          deps.ScanManager,
+		ocrManager:           deps.OcrManager,
+		llmOcrService:        deps.LlmOcrService,
+		backgroundSync:       deps.BackgroundSync,
+		tagScanManager:       deps.TagScanManager,
+		embeddingBackfill:    deps.EmbeddingBackfill,
+		faceRecognition:      deps.FaceRecognition,
+		llmCatalog:           deps.LlmCatalog,
+		config:               deps.Config,
+		ocrClient:            deps.OcrClient,
+		clusterStorage:       deps.ClusterStorage,
+		galleryAccess:        deps.GalleryAccess,
+		settingsLoader:       deps.SettingsLoader,
+		llmFactory:           deps.LlmFactory,
+		fileMover:            deps.FileMover,
+		i18n:                 deps.I18n,
+		geolocationService:   deps.GeolocationService,
+		nominatim:            deps.Nominatim,
+		mcpServer:            deps.McpServer,
+		agent:                deps.Agent,
+		agentConfig:          deps.AgentConfig,
+		conversationService:  deps.ConversationService,
+		exifClient:           deps.ExifClient,
+		peopleCatalog:        deps.PeopleCatalog,
+		imageFileRepo:        deps.ImageFileRepo,
+		galleryFolderRepo:    deps.GalleryFolderRepo,
+		llmRepo:              deps.LlmRepo,
+		metadataRepo:         deps.MetadataRepo,
+		ocrRepo:              deps.OcrRepo,
+		imageTagRepo:         deps.ImageTagRepo,
+		appSettingsRepo:      deps.AppSettingsRepo,
+		userSettingsRepo:     deps.UserSettingsRepo,
+		syncHistoryRepo:      deps.SyncHistoryRepo,
+		scheduleRepo:         deps.ScheduleRepo,
+		personRepo:           deps.PersonRepo,
+		faceRepo:             deps.FaceRepo,
 	}
 }
 

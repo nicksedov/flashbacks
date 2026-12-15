@@ -885,6 +885,7 @@ type PersonDTO struct {
 	Name           string `json:"name"`
 	PhotoCount     int    `json:"photoCount"`
 	CoverThumbnail string `json:"coverThumbnail"`
+	CoverFaceID    uint   `json:"coverFaceId,omitempty"`
 }
 
 // PeopleResponse is the JSON response for GET /api/people.

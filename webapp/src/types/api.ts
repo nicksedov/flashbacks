@@ -345,6 +345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/face-thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get face-focused thumbnail */
+        get: operations["getFaceThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gallery": {
         parameters: {
             query?: never;
@@ -2442,6 +2459,8 @@ export interface components {
             name?: string;
             photoCount?: number;
             coverThumbnail?: string;
+            /** @description The ID of the person's cover face (absent when no cover face exists) */
+            coverFaceId?: number;
         };
         PeopleResponse: {
             people?: components["schemas"]["PersonDTO"][];
@@ -3123,6 +3142,52 @@ export interface operations {
                 content: {
                     "image/webp": string;
                 };
+            };
+        };
+    };
+    getFaceThumbnail: {
+        parameters: {
+            query: {
+                faceId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Face thumbnail data URL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Data URL containing the face thumbnail */
+                        thumbnail?: string;
+                    };
+                };
+            };
+            /** @description Invalid face ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Face not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -676,6 +676,7 @@ export interface PersonDTO {
   name: string
   photoCount: number
   coverThumbnail: string
+  coverFaceId?: number
 }
 
 export interface PeopleResponse {

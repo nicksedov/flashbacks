@@ -370,6 +370,34 @@ paths:
                 type: string
                 format: binary
 
+  /api/face-thumbnail:
+    get:
+      summary: Get face-focused thumbnail
+      operationId: getFaceThumbnail
+      parameters:
+        - name: faceId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Face thumbnail data URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  thumbnail:
+                    type: string
+                    description: Data URL containing the face thumbnail
+        "400":
+          description: Invalid face ID
+        "404":
+          description: Face not found
+        "500":
+          description: Internal server error
+
   /api/gallery:
     get:
       summary: Get gallery images
@@ -3453,6 +3481,9 @@ components:
           type: integer
         coverThumbnail:
           type: string
+        coverFaceId:
+          type: integer
+          description: The ID of the person's cover face (absent when no cover face exists)
 
     PeopleResponse:
       type: object

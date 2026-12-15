@@ -24,6 +24,7 @@ from app.config import (
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
+    config_fingerprint,
     preprocessing_version,
 )
 
@@ -186,6 +187,10 @@ def health(request: Request) -> dict[str, Any]:
         "preprocess": preprocess,
         "preprocessingVersion": preprocessing_version(preprocess),
         "qualityGate": getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT),
+        # Deterministic fingerprint of the embedding-affecting configuration:
+        # the recognition job compares it across passes and invalidates the
+        # gallery automatically when it changes.
+        "configFingerprint": config_fingerprint(settings),
         # The faces service owns every calibrated similarity threshold, so the
         # caller reads them from here instead of configuring its own copies.
         "thresholds": {

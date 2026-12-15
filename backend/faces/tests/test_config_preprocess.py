@@ -15,6 +15,7 @@ from app.config import (
     QUALITY_GATE_DEFAULT,
     QUALITY_GATE_VARIANTS,
     FaceSettings,
+    config_fingerprint,
     preprocessing_version,
 )
 
@@ -73,3 +74,33 @@ def test_variant_versions_follow_the_design_mapping() -> None:
 
 def test_quality_gate_variants_are_registered() -> None:
     assert QUALITY_GATE_VARIANTS == ("off", "on")
+
+
+def test_fingerprint_is_stable_for_identical_settings() -> None:
+    first = config_fingerprint(FaceSettings.from_env({}))
+    second = config_fingerprint(FaceSettings.from_env({}))
+
+    assert first == second
+    assert len(first) == 64
+
+
+def test_fingerprint_changes_with_every_embedding_affecting_setting() -> None:
+    base = config_fingerprint(FaceSettings.from_env({}))
+
+    variants = [
+        {"FACES_MODEL_NAME": "buffalo_xl"},
+        {"FACES_PREPROCESS": "flip-tta"},
+        {"FACES_MIN_CLUSTERABLE_FACE_PX": "64"},
+        {"FACES_QUALITY_GATE": "on"},
+    ]
+    for env in variants:
+        assert config_fingerprint(FaceSettings.from_env(env)) != base
+
+
+def test_fingerprint_ignores_throughput_knobs() -> None:
+    base = config_fingerprint(FaceSettings.from_env({}))
+    scaled = FaceSettings.from_env(
+        {"FACES_MAX_BATCH": "4", "FACES_RECOGNITION_BATCH": "8", "FACES_PROVIDERS": "cpu"}
+    )
+
+    assert config_fingerprint(scaled) == base

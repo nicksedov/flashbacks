@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.config import (
     CLUSTER_ALGO,
+    FaceSettings,
     CLUSTER_ASSIGN_SIMILARITY,
     CLUSTER_CANDIDATES_PER_PHOTO,
     CLUSTER_CORE_NEIGHBOURS,
@@ -25,6 +26,7 @@ from app.config import (
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
+    config_fingerprint,
 )
 from app.main import create_app
 
@@ -99,3 +101,19 @@ def test_health_reports_a_configured_variant() -> None:
     assert body["preprocess"] == "flip-tta"
     assert body["preprocessingVersion"] == "flip-tta-v2"
     assert body["qualityGate"] == "on"
+
+
+def test_health_reports_the_config_fingerprint(client) -> None:
+    body = client.get("/faces/health").json()
+
+    assert body["configFingerprint"] == config_fingerprint(FaceSettings.from_env({}))
+
+
+def test_health_fingerprint_follows_the_model_pack() -> None:
+    client = TestClient(
+        create_app(engine=FakeEngine(), settings=FaceSettings(model_name="buffalo_xl"))
+    )
+
+    body = client.get("/faces/health").json()
+
+    assert body["configFingerprint"] != config_fingerprint(FaceSettings.from_env({}))

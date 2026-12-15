@@ -16,6 +16,8 @@ never disagree:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from dataclasses import dataclass
@@ -112,6 +114,15 @@ CLUSTER_SPLIT_MAX_SIMILARITY = 0.9
 #: enabled with ``FACES_CLUSTER_ALGO=graph-v2``.
 CLUSTER_ALGO = "graph-v1"
 CLUSTER_ALGOS = ("graph-v1", "graph-v2")
+
+#: InsightFace model pack loaded by the engine, selected with ``FACES_MODEL_NAME``.
+#: ``buffalo_l`` ships the w600k_r50 (ResNet50) recognizer and is the calibrated
+#: default; ``buffalo_l+glint360k`` swaps in the larger Glint360K-trained
+#: recognizer, ``buffalo_xl`` the ResNet200 one. Any pack name InsightFace
+#: accepts is valid — the value is passed through to ``FaceAnalysis(name=...)``.
+#: Switching packs changes every embedding vector: existing stored vectors were
+#: produced by a different model and must be recomputed before clustering.
+MODEL_NAME_DEFAULT = "buffalo_l"
 
 #: Embedding-preprocessing variants, selected with ``FACES_PREPROCESS``.
 #: ``none`` is byte-for-byte today's pipeline; ``manual`` is the control
@@ -257,6 +268,8 @@ class FaceSettings:
     #: Quality gating of clustering: ``off`` (labels never depend on quality
     #: scores) or ``on`` (below-floor faces cannot found, anchor or merge).
     quality_gate: str = QUALITY_GATE_DEFAULT
+    #: InsightFace model pack the engine loads (passed to ``FaceAnalysis``).
+    model_name: str = MODEL_NAME_DEFAULT
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "FaceSettings":
@@ -294,7 +307,29 @@ class FaceSettings:
                 QUALITY_GATE_DEFAULT,
                 QUALITY_GATE_VARIANTS,
             ),
+            model_name=source.get("FACES_MODEL_NAME", "").strip() or MODEL_NAME_DEFAULT,
         )
+
+
+def config_fingerprint(settings: "FaceSettings") -> str:
+    """Return the deterministic fingerprint of the embedding-affecting settings.
+
+    The fingerprint covers every setting that changes the vectors the service
+    produces (model pack, preprocessing variant, the clustering size floors and
+    the quality gate). Two services configured identically produce the same
+    fingerprint; changing any one of these settings changes it. Batching,
+    concurrency and provider knobs are deliberately excluded: they change
+    throughput, never vectors, so scaling a deployment must not force a full
+    re-embedding of the gallery.
+    """
+    payload = {
+        "model_name": settings.model_name,
+        "preprocess": settings.preprocess,
+        "min_clusterable_face_px": settings.min_clusterable_face_px,
+        "quality_gate": settings.quality_gate,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def preprocessing_version(variant: str) -> str:

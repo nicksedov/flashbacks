@@ -534,6 +534,107 @@ describe("UnifiedLightbox", () => {
   })
 })
 
+describe("UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*)", () => {
+  it("shows both chevrons when the folder list has more than one image", () => {
+    const imagePaths = ["a.jpg", "b.jpg", "c.jpg"]
+    const onNavigatePrev = vi.fn()
+    const onNavigateNext = vi.fn()
+
+    render(
+      <UnifiedLightbox
+        imagePath="b.jpg"
+        imagePaths={imagePaths}
+        onNavigatePrev={onNavigatePrev}
+        onNavigateNext={onNavigateNext}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId("lightbox-prev")).toBeTruthy()
+    expect(screen.getByTestId("lightbox-next")).toBeTruthy()
+  })
+
+  it("shows only the prev chevron on the first image of the folder", () => {
+    const imagePaths = ["a.jpg", "b.jpg", "c.jpg"]
+
+    render(
+      <UnifiedLightbox
+        imagePath="a.jpg"
+        imagePaths={imagePaths}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId("lightbox-prev")).toBeNull()
+    expect(screen.getByTestId("lightbox-next")).toBeTruthy()
+  })
+
+  it("shows only the next chevron on the last image of the folder", () => {
+    const imagePaths = ["a.jpg", "b.jpg", "c.jpg"]
+
+    render(
+      <UnifiedLightbox
+        imagePath="c.jpg"
+        imagePaths={imagePaths}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId("lightbox-prev")).toBeTruthy()
+    expect(screen.queryByTestId("lightbox-next")).toBeNull()
+  })
+
+  it("shows no chevrons when the folder has a single image", () => {
+    const imagePaths = ["only.jpg"]
+
+    render(
+      <UnifiedLightbox
+        imagePath="only.jpg"
+        imagePaths={imagePaths}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId("lightbox-prev")).toBeNull()
+    expect(screen.queryByTestId("lightbox-next")).toBeNull()
+  })
+
+  it("shows no chevrons when the list is empty (e.g., list-less view)", () => {
+    render(
+      <UnifiedLightbox
+        imagePath="a.jpg"
+        imagePaths={[]}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId("lightbox-prev")).toBeNull()
+    expect(screen.queryByTestId("lightbox-next")).toBeNull()
+  })
+
+  it("navigates with arrow keys when the folder list has multiple images", () => {
+    const imagePaths = ["a.jpg", "b.jpg", "c.jpg"]
+    const onNavigatePrev = vi.fn()
+    const onNavigateNext = vi.fn()
+
+    render(
+      <UnifiedLightbox
+        imagePath="b.jpg"
+        imagePaths={imagePaths}
+        onNavigatePrev={onNavigatePrev}
+        onNavigateNext={onNavigateNext}
+        onClose={vi.fn()}
+      />
+    )
+
+    fireEvent.keyDown(window, { key: "ArrowLeft" })
+    expect(onNavigatePrev).toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    expect(onNavigateNext).toHaveBeenCalled()
+  })
+})
+
 function personFace(id: number, personId: number, personName: string) {
   return {
     id,

@@ -815,6 +815,22 @@ scopes:
     gallery-browsing.folder-remove:
       evidence:
         - vitest::tests/webapp/integration/gallery-folders.test.ts::gallery folders settings (core service integration) > removes a folder and drops it from the listing
+    gallery-browsing.folders-lightbox-navigates:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > shows both chevrons when the folder list has more than one image
+    gallery-browsing.folders-lightbox-boundaries:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > shows only the prev chevron on the first image of the folder
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > shows only the next chevron on the last image of the folder
+    gallery-browsing.folders-lightbox-single-image:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > shows no chevrons when the folder has a single image
+    gallery-browsing.folders-lightbox-arrows:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > navigates with arrow keys when the folder list has multiple images
+    gallery-browsing.folders-lightbox-no-stale-list:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chevrons for folder-style navigation (gallery-browsing.folders-lightbox-*) > shows no chevrons when the list is empty (e.g., list-less view)
     design-system.admin-actions-single-row:
       evidence:
         - vitest::webapp/src/components/tabs/AdminGeneralTab.test.tsx::AdminGeneralTab gallery folders > groups the add and scan actions into a single row

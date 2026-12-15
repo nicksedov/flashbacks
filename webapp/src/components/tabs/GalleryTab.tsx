@@ -50,7 +50,8 @@ export function GalleryTab({ galleryMode }: GalleryTabProps) {
   const handleImageClick = useCallback((image: GalleryImageDTO, _index?: number, images?: GalleryImageDTO[]) => {
     setLightboxImage(image.path)
     setLightboxMode("ai")
-    if (images) setCurrentImages(images)
+    // Reset the list on every click; assign only when the view supplies one
+    setCurrentImages(images ?? [])
   }, [])
 
   const handleImageDownload = useCallback((image: GalleryImageDTO) => {

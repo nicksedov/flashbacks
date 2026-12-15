@@ -22,7 +22,7 @@ import { EmptyState } from "@/components/EmptyState"
 import type { GalleryImageDTO, SubdirEntry } from "@/types"
 
 interface GalleryFoldersViewProps {
-  onImageClick: (image: GalleryImageDTO) => void
+  onImageClick: (image: GalleryImageDTO, index?: number, images?: GalleryImageDTO[]) => void
   onImageDownload?: (image: GalleryImageDTO) => void
   onImageDelete?: (image: GalleryImageDTO, removeThumbnail: () => void) => void
 }
@@ -151,6 +151,12 @@ export function GalleryFoldersView(props: GalleryFoldersViewProps) {
   const handleBreadcrumbClick = useCallback((path: string) => {
     setCurrentPath(path)
   }, [])
+
+  // Forward the rendered images list so the lightbox can navigate within the folder
+  const handleImageClick = useCallback(
+    (image: GalleryImageDTO) => onImageClick(image, undefined, images),
+    [onImageClick, images],
+  )
 
   // Navigate to root
   const handleGoRoot = useCallback(() => {
@@ -294,7 +300,7 @@ export function GalleryFoldersView(props: GalleryFoldersViewProps) {
                 <ImageTile
                   key={image.id}
                   image={image}
-                  onClick={onImageClick}
+                  onClick={handleImageClick}
                   onImageDownload={onImageDownload}
                   onImageDelete={onImageDelete ? () => onImageDelete(image, () => removeImage(image.id)) : undefined}
                 />

@@ -45,13 +45,37 @@ vi.mock("@/components/gallery/GalleryCalendarView", () => ({
   GalleryCalendarView: () => null,
 }))
 vi.mock("@/components/gallery/GalleryFoldersView", () => ({
-  GalleryFoldersView: () => null,
+  GalleryFoldersView: (props: { onImageClick: (image: unknown, index?: number, images?: unknown[]) => void }) => (
+    <div>
+      <button
+        data-testid="trigger-folder-image"
+        onClick={() =>
+          props.onImageClick(
+            { path: "/photos/a.jpg", fileName: "a.jpg" },
+            undefined,
+            [
+              { path: "/photos/a.jpg", fileName: "a.jpg" },
+              { path: "/photos/b.jpg", fileName: "b.jpg" },
+            ]
+          )
+        }
+      >
+        folder image
+      </button>
+    </div>
+  ),
 }))
 vi.mock("@/components/gallery/GalleryGeolocationView", () => ({
   GalleryGeolocationView: () => null,
 }))
 vi.mock("@/components/gallery/UnifiedLightbox", () => ({
-  UnifiedLightbox: () => null,
+  UnifiedLightbox: (props: { imagePaths?: string[]; onNavigatePrev?: () => void; onNavigateNext?: () => void }) => (
+    <div data-testid="lightbox-mock">
+      <span data-testid="image-paths">{JSON.stringify(props.imagePaths ?? [])}</span>
+      <button data-testid="lightbox-prev" onClick={props.onNavigatePrev}>prev</button>
+      <button data-testid="lightbox-next" onClick={props.onNavigateNext}>next</button>
+    </div>
+  ),
 }))
 
 vi.mock("@/api/endpoints", () => ({
@@ -135,5 +159,23 @@ describe("GalleryTab destructive confirmation (design-system.destructive-confirm
         trashDir: "",
       })
     })
+  })
+})
+
+describe("GalleryTab lightbox navigation list (gallery-browsing.folders-lightbox-no-stale-list)", () => {
+  beforeEach(() => {
+    vi.mocked(deleteFiles).mockReset()
+    vi.mocked(useSettings).mockReturnValue({
+      trashDir: "/data/trash",
+    } as ReturnType<typeof useSettings>)
+  })
+
+  it("passes the folder images list to the lightbox when opened from a folder", () => {
+    renderEn(<GalleryTab galleryMode="folders" />)
+    fireEvent.click(screen.getByTestId("trigger-folder-image"))
+
+    // The mock lightbox receives the imagePaths from currentImages
+    const imagePaths = JSON.parse(screen.getByTestId("image-paths").textContent ?? "[]")
+    expect(imagePaths).toEqual(["/photos/a.jpg", "/photos/b.jpg"])
   })
 })

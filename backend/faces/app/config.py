@@ -193,8 +193,20 @@ CLUSTER_CORE_NEIGHBOURS = 3
 #: on top, so an ambiguous match stays unassigned.
 CLUSTER_ASSIGN_SIMILARITY = 0.30
 
-#: ``graph-v2``: medoid similarity two components need before the merge stage
-#: joins them.
+#: Merge-evidence rule of the ``graph-v2`` merge stage, selected with
+#: ``FACES_CLUSTER_MERGE_EVIDENCE``. ``strongest-mutual-link`` (the shipped
+#: default) decides a merge on the strongest *mutual* cross-component link
+#: clearing ``CLUSTER_MERGE_SIMILARITY``, so a satellite whose medoid pair is
+#: weak still joins its person; ``medoid`` restores the pre-change behaviour
+#: where only links touching the two components' medoids count. Setting the
+#: value back to ``medoid`` reverts the widened rule without a code change.
+MERGE_EVIDENCE_VARIANTS = ("medoid", "strongest-mutual-link")
+MERGE_EVIDENCE_DEFAULT = "strongest-mutual-link"
+
+#: ``graph-v2``: similarity the strongest merge evidence of two components must
+#: clear before the merge stage joins them — the medoid similarity under the
+#: ``medoid`` rule, the strongest mutual cross link under the
+#: ``strongest-mutual-link`` rule.
 CLUSTER_MERGE_SIMILARITY = 0.50
 
 #: ``graph-v2``: number of mutual, photo-distinct cross-component pairs that must
@@ -265,6 +277,9 @@ class FaceSettings:
     max_concurrency: int = 1
     #: Labelling algorithm revision: ``graph-v1`` or ``graph-v2``.
     cluster_algo: str = CLUSTER_ALGO
+    #: ``graph-v2`` merge-evidence rule: ``medoid`` or
+    #: ``strongest-mutual-link`` (the shipped default).
+    cluster_merge_evidence: str = MERGE_EVIDENCE_DEFAULT
     #: Embedding-preprocessing variant: one of ``PREPROCESS_VARIANTS``.
     preprocess: str = PREPROCESS_DEFAULT
     #: Quality gating of clustering: ``off`` (labels never depend on quality
@@ -299,6 +314,12 @@ class FaceSettings:
             max_concurrency=_env_int(source, "FACES_MAX_CONCURRENCY", 1, minimum=1),
             cluster_algo=_env_choice(
                 source, "FACES_CLUSTER_ALGO", CLUSTER_ALGO, CLUSTER_ALGOS
+            ),
+            cluster_merge_evidence=_env_choice(
+                source,
+                "FACES_CLUSTER_MERGE_EVIDENCE",
+                MERGE_EVIDENCE_DEFAULT,
+                MERGE_EVIDENCE_VARIANTS,
             ),
             preprocess=_env_choice(
                 source, "FACES_PREPROCESS", PREPROCESS_DEFAULT, PREPROCESS_VARIANTS

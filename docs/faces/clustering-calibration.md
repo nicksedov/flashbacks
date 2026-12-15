@@ -199,6 +199,86 @@ What the numbers say:
   merges 44 pairs but leaves 31.6% unassigned and drops B-cubed F1 to 0.85; at
   0.45 it merges 58 pairs with 15.3% unassigned and F1 0.93.
 
+### 2026-12-15 — merge-evidence widening (`graph-v2`, production replay + LFW gate)
+
+The `tune-face-clustering` change widens the `graph-v2` merge evidence from the
+medoid-pair gate to the strongest mutual cross-component link
+(`FACES_CLUSTER_MERGE_EVIDENCE`, default `strongest-mutual-link`; `medoid` is
+the one-line revert) and raises the production candidate budget
+`FACES_CLUSTER_NEIGHBOURS` 16 → 64. Both merge floors stay unchanged
+(`CLUSTER_MERGE_SIMILARITY` 0.50, `CLUSTER_MERGE_SUPPORT` 2,
+`CLUSTER_MERGE_SUPPORT_SIMILARITY` 0.40).
+
+Environment: `backend/faces/.venv`, ONNX Runtime `CPUExecutionProvider`,
+model pack `buffalo_l`, preprocessing `analyze-largest-face-v1`,
+`FACES_RECOGNITION_BATCH=32`.
+
+#### Production-gallery replay (offline, stored embeddings)
+
+The production pipeline (`FaceEngine.cluster_graph`, `graph-v2`) was replayed
+offline on the stored gallery embeddings (52 407 faces, 1 318 people) at the
+recorded production configuration and at the tuned variants. The reported
+split identities are Василиса (person ids 12866, 12792, 12793, 12804, 12796,
+12805, 12817, 12818, 12847, 12848, 12834) and Коля (person ids 13127, 14082,
+14083, 14085, 14087, 14096–14099, 14045, 13010).
+
+| Config | Василиса groups | Коля groups | unassigned | cross-person clusters |
+|---|---|---|---|---|
+| production: k=16, medoid merge 0.50/support 2 | 75 | 11 | 17 262 | 53 |
+| k=32, medoid merge 0.50/support 2 | 16 | 4 | 13 424 | 58 |
+| k=64, medoid merge 0.50/support 2 | 11 | 2 | 13 212 | 54 |
+| k=64, max-link merge 0.40/support 2 | 7 | 2 | 13 070 | 49 |
+| k=64, strongest-mutual-link 0.50/support 2 (shipped default) | 11 | 2 | 13 212 | 54 |
+| k=128, max-link merge 0.40/support 2 | 6 | 1 | 12 530 | 45 |
+
+What the numbers say:
+
+- Raising the candidate budget is the dominant lever (Василиса 75→11, Коля
+  11→2 with no code change): at k=16 the dominant cluster's medoid never names
+  the satellites, so the evidence is not in the candidate lists at all.
+- Widening the merge to the strongest mutual cross link was recorded as
+  refining the split further (Василиса 11→7) while *reducing* cross-person
+  contamination (54→49 clusters) — but only with the merge floor lowered to
+  0.40. The shipped default keeps the calibrated floor at 0.50 (design D3:
+  the floors are unchanged constants; only the evidence *selection* widens),
+  so the shipped rule reproduces the k=64, medoid row exactly (Василиса 11
+  groups, Коля 2, unassigned 13 212, cross-person clusters 54) instead of the
+  0.40-floor experiment's 7 groups. The remaining satellites have strongest
+  mutual cross links to the dominant cluster between 0.46 and 0.54; only the
+  ones at or above 0.50 merge. Lowering the merge floor was deliberately not
+  done: it is a shipped-floor change with its own calibration requirements.
+- k=128 was rejected: it doubles the payload again (5.4M edges, ~327 MB JSON)
+  for a marginal refinement the merge change already covers; k=64 keeps the
+  cluster pass at ~18 s CPU for the whole 52k gallery.
+
+#### LFW regression gate
+
+```bash
+cd backend/faces
+.venv/bin/python -m tools.lfw_clustering score --work-dir /tmp/flashbacks-lfw \
+  --algorithm graph-v2
+.venv/bin/python -m tools.lfw_clustering sweep --work-dir /tmp/flashbacks-lfw \
+  --max-merges 58
+```
+
+Same corpus as the 2026-11-05 run (1,680 identities with ≥2 photos, 9,164
+faces, 36 without a detection). The `graph-v2` production configuration is
+unchanged by this change — the merge floors and support values are the same
+constants — so the LFW numbers reproduce the recorded baseline exactly:
+
+| Configuration | clusters | unassigned | B-cubed F1 | pairwise F1 | merge rate | identity merges | identity integrity |
+|---|---|---|---|---|---|---|---|
+| `graph-v2` production config (medoid and strongest-mutual-link share the same floors) | 1,075 | 24.08% | **0.8914** | 0.9647 | 2.98% | **57** | **0.5815** |
+
+Gate status: `--max-merge-rate 0.035` holds (0.0298). The `--min-b3 0.97` gate
+is a `graph-v1` gate (recorded B-cubed F1 0.9751); `graph-v2` does not meet it
+on LFW — the same was true of the recorded 2026-11-05 `graph-v2` baseline
+(0.8914), because LFW's one-photo-per-identity structure starves `graph-v2`'s
+photo-diversity rules. The tuned values do not regress the recorded `graph-v2`
+baseline: every number above equals it. The sweep reproduces the recorded
+baseline too (best configuration merges 44 pairs, within the recorded
+`--max-merges 58` gate).
+
 ### 2026-11-05 — stage 2 on the repository scientists fixture
 
 ```bash

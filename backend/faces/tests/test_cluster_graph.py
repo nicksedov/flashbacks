@@ -362,3 +362,190 @@ def test_gate_on_below_floor_face_cannot_support_a_merge() -> None:
     assert len(set(merged)) == 1 and merged[0] != -1, merged
     # Gate on: without the medoids the merge floor is never cleared.
     assert split[0] != split[5], split
+
+
+# --- Merge evidence rule (FACES_CLUSTER_MERGE_EVIDENCE) ------------------------
+
+
+def _satellite_graph(first: list[int], second: list[int]):
+    """The production merge case: strong mutual cross link, weak medoid pair.
+
+    Group one's medoid is ``first[0]`` (hub of its star), group two's medoid
+    is ``second[0]``. The medoid *pair* scores 0.44 (below the 0.50 merge
+    floor), but the strongest mutual cross-component link — between the hubs'
+    satellites — scores 0.78, and four distinct photo pairs carry it: exactly
+    the production evidence that a medoid-only gate rejects and the widened
+    strongest-mutual-link rule accepts.
+    """
+    links: dict[tuple[int, int], float] = {}
+    directed: set[tuple[int, int]] = set()
+
+    def add(left: int, right: int, similarity: float) -> None:
+        key = (min(left, right), max(left, right))
+        links[key] = max(links.get(key, 0.0), similarity)
+        directed.add((left, right))
+        directed.add((right, left))
+
+    for members in (first, second):
+        hub = members[0]
+        for member in members[1:]:
+            add(hub, member, 0.9)
+    # Weak medoid pair: strongest link touching either medoid is 0.44.
+    add(first[0], second[0], 0.44)
+    # Strongest mutual cross link 0.78 between the satellites.
+    add(first[1], second[1], 0.78)
+    # Support: three more mutual pairs above the 0.40 support floor.
+    for left, right in ((first[2], second[2]), (first[3], second[3]), (first[4], second[4])):
+        add(left, right, 0.60)
+    return links, directed
+
+
+def test_strongest_mutual_link_merges_a_weak_medoid_pair() -> None:
+    """The production case: strongest mutual cross link 0.78, medoid pair 0.44.
+
+    The medoid rule rejects the join (0.44 < 0.50); the strongest-mutual-link
+    rule reads the 0.78 mutual link and merges the two components.
+    """
+    from app.engine import FaceEngine
+
+    first = [1, 2, 3, 4, 5]
+    second = [11, 12, 13, 14, 15]
+    links, directed = _satellite_graph(first, second)
+    photos = [101, 102, 103, 104, 105, 201, 202, 203, 204, 205]
+
+    merged = FaceEngine._merge_groups(
+        [first, second],
+        links,
+        directed,
+        photos,
+        0.5,
+        2,
+        0.4,
+        evidence="strongest-mutual-link",
+    )
+    assert len(merged) == 1, [len(group) for group in merged]
+
+    rejected = FaceEngine._merge_groups(
+        [first, second],
+        links,
+        directed,
+        photos,
+        0.5,
+        2,
+        0.4,
+        evidence="medoid",
+    )
+    assert len(rejected) == 2, [len(group) for group in rejected]
+
+
+def test_one_way_cross_link_never_merges() -> None:
+    """A one-way similarity bridge does not merge, under either evidence rule."""
+    from app.engine import FaceEngine
+
+    first = [1, 2, 3, 4, 5]
+    second = [11, 12, 13, 14, 15]
+    links: dict[tuple[int, int], float] = {}
+    directed: set[tuple[int, int]] = set()
+
+    def add(left: int, right: int, similarity: float, *, mutual: bool) -> None:
+        key = (min(left, right), max(left, right))
+        links[key] = max(links.get(key, 0.0), similarity)
+        directed.add((left, right))
+        if mutual:
+            directed.add((right, left))
+
+    for members in (first, second):
+        for member in members[1:]:
+            add(members[0], member, 0.9, mutual=True)
+    # Only one-way strong cross links: the components never name each other.
+    for left, right in ((first[1], second[1]), (first[2], second[2])):
+        add(left, right, 0.78, mutual=False)
+    photos = [101, 102, 103, 104, 105, 201, 202, 203, 204, 205]
+
+    for evidence in ("strongest-mutual-link", "medoid"):
+        groups = FaceEngine._merge_groups(
+            [first, second], links, directed, photos, 0.5, 2, 0.4, evidence=evidence
+        )
+        assert len(groups) == 2, (evidence, [len(group) for group in groups])
+
+
+def test_single_strong_link_without_support_stays_separate() -> None:
+    """One mutual link above the merge floor is not two: support count is 2.
+
+    Exactly one mutual cross link clears the 0.50 merge floor (at 0.78); every
+    other cross link sits below the support floor, so the required support
+    count of two is never reached and the components stay separate.
+    """
+    from app.engine import FaceEngine
+
+    first = [1, 2, 3, 4, 5]
+    second = [11, 12, 13, 14, 15]
+    links: dict[tuple[int, int], float] = {}
+    directed: set[tuple[int, int]] = set()
+
+    def add(left: int, right: int, similarity: float) -> None:
+        key = (min(left, right), max(left, right))
+        links[key] = max(links.get(key, 0.0), similarity)
+        directed.add((left, right))
+        directed.add((right, left))
+
+    for members in (first, second):
+        hub = members[0]
+        for member in members[1:]:
+            add(hub, member, 0.9)
+    # The one mutual link above the merge floor.
+    add(first[1], second[1], 0.78)
+    # Every other cross link sits below the 0.40 support floor: no support.
+    add(first[2], second[2], 0.39)
+    photos = [101, 102, 103, 104, 105, 201, 202, 203, 204, 205]
+
+    groups = FaceEngine._merge_groups(
+        [first, second],
+        links,
+        directed,
+        photos,
+        0.5,
+        2,
+        0.4,
+        evidence="strongest-mutual-link",
+    )
+
+    assert len(groups) == 2, [len(group) for group in groups]
+
+
+def test_v2_merge_evidence_threads_from_cluster_graph() -> None:
+    """``cluster_graph(merge_evidence=...)`` selects the rule end to end.
+
+    Same production case: the medoid rule keeps the two components split, the
+    strongest-mutual-link rule (also the shipped default) rejoins them.
+    """
+    from app.engine import FaceEngine
+
+    first = [1, 2, 3, 4, 5]
+    second = [11, 12, 13, 14, 15]
+    face_ids = first + second
+    photos = [101, 102, 103, 104, 105, 201, 202, 203, 204, 205]
+
+    edges = _complete_edges(first, 0.85) + _complete_edges(second, 0.85)
+    edges += _mutual_edges([(first[0], second[0])], 0.44)  # medoid pair
+    edges += _mutual_edges(
+        [(first[1], second[1]), (first[2], second[2]), (first[3], second[3])], 0.78
+    )
+
+    medoid = FaceEngine.cluster_graph(
+        face_ids, edges, algorithm="graph-v2", photo_ids=photos, merge_evidence="medoid"
+    )
+    widest = FaceEngine.cluster_graph(
+        face_ids,
+        edges,
+        algorithm="graph-v2",
+        photo_ids=photos,
+        merge_evidence="strongest-mutual-link",
+    )
+    default = FaceEngine.cluster_graph(
+        face_ids, edges, algorithm="graph-v2", photo_ids=photos
+    )
+
+    assert medoid[0] != medoid[5], medoid
+    assert widest[0] == widest[5] != -1, widest
+    assert default == widest, (default, widest)

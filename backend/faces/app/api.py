@@ -13,6 +13,7 @@ from app.config import (
     CLUSTER_CANDIDATES_PER_PHOTO,
     CLUSTER_CORE_NEIGHBOURS,
     CLUSTER_CORE_SIMILARITY,
+    MERGE_EVIDENCE_DEFAULT,
     CLUSTER_MERGE_SIMILARITY,
     CLUSTER_MERGE_SUPPORT,
     CLUSTER_MERGE_SUPPORT_SIMILARITY,
@@ -207,6 +208,9 @@ def health(request: Request) -> dict[str, Any]:
             "tinyFacePx": TINY_FACE_PX,
             "weakFacePx": SMALL_FACE_WIDTH,
             "clusterAlgo": getattr(_settings(request), "cluster_algo", CLUSTER_ALGO),
+            "clusterMergeEvidence": getattr(
+                _settings(request), "cluster_merge_evidence", MERGE_EVIDENCE_DEFAULT
+            ),
             "clusterCoreSimilarity": CLUSTER_CORE_SIMILARITY,
             "clusterCoreNeighbours": CLUSTER_CORE_NEIGHBOURS,
             "clusterAssignSimilarity": CLUSTER_ASSIGN_SIMILARITY,
@@ -320,6 +324,7 @@ def cluster_graph(req: ClusterGraphRequest, request: Request) -> ClusterGraphRes
     settings = _settings(request)
     algorithm = getattr(settings, "cluster_algo", CLUSTER_ALGO)
     quality_gate = getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT) == "on"
+    merge_evidence = getattr(settings, "cluster_merge_evidence", MERGE_EVIDENCE_DEFAULT)
     try:
         labels = _engine(request).cluster_graph(
             req.faceIds,
@@ -333,6 +338,7 @@ def cluster_graph(req: ClusterGraphRequest, request: Request) -> ClusterGraphRes
                 settings, "min_clusterable_face_px", MIN_CLUSTERABLE_FACE_PX
             ),
             algorithm=algorithm,
+            merge_evidence=merge_evidence,
         )
     except Exception as exc:  # noqa: BLE001 - surface a uniform server error
         raise HTTPException(status_code=500, detail=f"clustering failed: {exc}") from exc

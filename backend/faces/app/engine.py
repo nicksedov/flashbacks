@@ -23,6 +23,7 @@ from app.config import (
     CLUSTER_CORE_SIMILARITY,
     CLUSTER_MAX_FACES_MIN,
     CLUSTER_MAX_SHARE,
+    MERGE_EVIDENCE_DEFAULT,
     CLUSTER_MERGE_SIMILARITY,
     CLUSTER_MERGE_SUPPORT,
     CLUSTER_MERGE_SUPPORT_SIMILARITY,
@@ -903,6 +904,7 @@ class FaceEngine:
         margin: Optional[float] = None,
         min_photos: Optional[int] = None,
         candidates_per_photo: Optional[int] = None,
+        merge_evidence: Optional[str] = None,
     ) -> list[int]:
         """Group faces from candidate links into people, one label per face.
 
@@ -985,6 +987,7 @@ class FaceEngine:
                 margin=margin,
                 min_photos=min_photos,
                 candidates_per_photo=candidates_per_photo,
+                merge_evidence=merge_evidence,
                 clusterable=clusterable,
                 may_found=may_found,
             )
@@ -1249,6 +1252,7 @@ class FaceEngine:
         margin: Optional[float] = None,
         min_photos: Optional[int] = None,
         candidates_per_photo: Optional[int] = None,
+        merge_evidence: Optional[str] = None,
         clusterable: Optional[Sequence[bool]] = None,
         may_found: Optional[Sequence[bool]] = None,
     ) -> list[int]:
@@ -1331,6 +1335,9 @@ class FaceEngine:
         merge_floor = (
             CLUSTER_MERGE_SIMILARITY if merge_similarity is None else merge_similarity
         )
+        evidence_rule = (
+            MERGE_EVIDENCE_DEFAULT if merge_evidence is None else merge_evidence
+        )
         support_needed = CLUSTER_MERGE_SUPPORT if merge_support is None else merge_support
         support_floor = (
             CLUSTER_MERGE_SUPPORT_SIMILARITY
@@ -1382,6 +1389,7 @@ class FaceEngine:
             merge_floor,
             support_needed,
             support_floor,
+            evidence=evidence_rule,
         )
 
         labels = [-1] * count
@@ -1479,17 +1487,28 @@ class FaceEngine:
         merge_floor: float,
         support_needed: int,
         support_floor: float,
+        *,
+        evidence: str = MERGE_EVIDENCE_DEFAULT,
     ) -> list[list[int]]:
         """Agglomeratively merge components that the evidence says are one person.
 
-        A group pair merges when the medoid similarity clears ``merge_floor``
-        *and* at least ``support_needed`` mutual cross-group links clear
-        ``support_floor``. Only mutual best matches merge, one partner per group
-        per round, so a lookalike bridge cannot chain unrelated groups into one
-        person.
+        A group pair merges when its merge evidence clears ``merge_floor`` *and*
+        at least ``support_needed`` mutual cross-group links clear
+        ``support_floor``. The evidence is one of:
+
+        * ``strongest-mutual-link`` (default): the strongest link between the
+          two groups that both groups named each other. A satellite whose
+          medoid pair is weak still joins its person, because the medoid is one
+          face and cannot name every sub-session of an identity.
+        * ``medoid``: the strongest link touching either group's medoid — the
+          pre-change behaviour, kept as the one-line revert.
+
+        Only mutual evidence merges: a one-way link is dropped, so a lookalike
+        bridge cannot chain unrelated groups into one person. Only mutual best
+        matches merge, one partner per group per round.
 
         Each round is O(links): member weights (medoids), cross-group support
-        and medoid similarities are all derived in a single pass over the
+        and merge-evidence scores are all derived in a single pass over the
         candidate links. The previous version recomputed medoids per candidate
         pair, which was quadratic and hung on a 39k-face gallery.
         """
@@ -1540,10 +1559,14 @@ class FaceEngine:
                 for group_id, members in groups_by_id.items()
             }
 
-            # Medoid similarity: strongest link from either medoid to the other
-            # group, since a direct medoid pair is not always in the truncated
-            # candidate lists.
+            # Merge evidence per group pair: under ``medoid`` the strongest
+            # link from either medoid to the other group (a direct medoid pair
+            # is not always in the truncated candidate lists); under
+            # ``strongest-mutual-link`` the strongest link both groups named
+            # each other — the "these are one person" evidence, which does not
+            # require the evidence to touch the medoids.
             medoid_score: dict[tuple[int, int], float] = {}
+            mutual_score: dict[tuple[int, int], float] = {}
             for (left, right), similarity in links.items():
                 left_group, right_group = group_of.get(left), group_of.get(right)
                 if left_group is None or right_group is None:
@@ -1555,12 +1578,18 @@ class FaceEngine:
                     if left_group < right_group
                     else (right_group, left_group)
                 )
-                if (
-                    medoids[left_group] in (left, right)
-                    or medoids[right_group] in (left, right)
-                ):
-                    if similarity > medoid_score.get(key, 0.0):
-                        medoid_score[key] = similarity
+                if evidence == "medoid":
+                    if (
+                        medoids[left_group] in (left, right)
+                        or medoids[right_group] in (left, right)
+                    ):
+                        if similarity > medoid_score.get(key, 0.0):
+                            medoid_score[key] = similarity
+                elif (left, right) in directed and (right, left) in directed:
+                    if similarity > mutual_score.get(key, 0.0):
+                        mutual_score[key] = similarity
+            if evidence != "medoid":
+                medoid_score = mutual_score
 
             # The gallery-share cap stays a diagnostic and a fallback split; it
             # also bounds the merge stage, so no chain of lookalikes can grow a

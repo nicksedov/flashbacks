@@ -22,6 +22,7 @@ from app.config import (
     CLUSTER_MERGE_SUPPORT_SIMILARITY,
     CLUSTER_MIN_PHOTOS,
     CLUSTER_MIN_SIMILARITY,
+    MERGE_EVIDENCE_DEFAULT,
     MIN_CLUSTERABLE_FACE_PX,
     TINY_FACE_PX,
     RECOGNITION_MARGIN,
@@ -55,6 +56,7 @@ def test_health_returns_ok(client) -> None:
         "clusterMergeSupportSimilarity": CLUSTER_MERGE_SUPPORT_SIMILARITY,
         "clusterCandidatesPerPhoto": CLUSTER_CANDIDATES_PER_PHOTO,
         "clusterMinPhotos": CLUSTER_MIN_PHOTOS,
+        "clusterMergeEvidence": MERGE_EVIDENCE_DEFAULT,
     }
 
 

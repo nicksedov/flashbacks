@@ -66,6 +66,15 @@ UPSCALE_TARGET_WIDTH = 160
 #: embedding was used, merging different people into one.
 UPSCALE_MIN_IOU = 0.5
 
+#: Target face width for the second, more aggressive upscale pass. When the
+#: first pass (``UPSCALE_TARGET_WIDTH``) finds no face overlapping the original
+#: detection, a larger crop is upscaled further so very small faces (20-23 px,
+#: where only 79% bind to their own person on the production gallery) get a
+#: chance to be detected. The wider crop and stronger zoom give the detector
+#: more real pixels to work with at the cost of more computation.
+UPSCALE_FALLBACK_TARGET_WIDTH = 240
+UPSCALE_FALLBACK_PADDING = 3.0
+
 #: Minimum cosine similarity for linking a leftover face to an existing group.
 #: Below ``CLUSTER_MIN_SIMILARITY`` because a small face never reaches it, above
 #: the highest cosine measured between two different people in the calibration

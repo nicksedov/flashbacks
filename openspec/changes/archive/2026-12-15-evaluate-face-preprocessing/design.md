@@ -123,8 +123,12 @@ text itself is frozen for this change.
   control variant measures the drift; a `flip-tta` adoption requires its McNemar
   delta against `manual`, not `none`, to remain significant.
 - [`flip-tta` doubles recognition passes (~+59 ms → ~+118 ms per face on the
-  A4000)] → measured and reported per D6; adoption blocked if latency > +20 %;
-  the gate (H7) costs no embedding time at all.
+  A4000)] → measured and reported per D6; adoption blocked if latency > +20 %.
+  The harness measures latency on whatever provider the host resolves to and
+  labels every number with it (`calibrate --latency-calls N --latency-json
+  PATH`), so a CPU-only host records a provider-labelled relative latency
+  (candidate vs baseline, same host); the absolute A4000 verdict stays deferred
+  to a GPU host. The gate (H7) costs no embedding time at all.
 - [The quality floor 0.30 is a guess] → the gate ships disabled; the A/B run
   sweeps the floor and records the fit before any follow-up adoption; with the
   gate off, nothing changes in production.

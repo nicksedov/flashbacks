@@ -43,6 +43,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
@@ -159,9 +160,11 @@ def quality_dataset(
         except (OSError, json.JSONDecodeError, ValueError):
             stored = {}
     qualities: list[float] = []
+    total = len(images)
     embedded = len(stored)
+    started = time.perf_counter()
     try:
-        for image in images:
+        for position, image in enumerate(images, start=1):
             raw = image.path.read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
             if digest in stored:
@@ -179,13 +182,18 @@ def quality_dataset(
             stored[digest] = quality
             qualities.append(quality)
             embedded += 1
-            if embedded % 500 == 0:
+            if embedded % 100 == 0 or position == total:
                 # Persist as we go, like the embedding cache.
                 path.write_text(
                     json.dumps({"version": version, "qualities": stored}),
                     encoding="utf-8",
                 )
-                log(f"scored quality for {embedded} images")
+                elapsed = time.perf_counter() - started
+                rate = embedded / elapsed if elapsed > 0 else 0.0
+                log(
+                    f"scored quality for {embedded}/{total} images "
+                    f"({100.0 * position / total:.1f}%, {rate:.1f} img/s)"
+                )
     finally:
         path.write_text(
             json.dumps({"version": version, "qualities": stored}), encoding="utf-8"

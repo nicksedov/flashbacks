@@ -40,6 +40,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
@@ -279,9 +280,11 @@ def embed_labelled_images(
 ) -> list[Optional[np.ndarray]]:
     """Embed every image once, reusing the content-addressed cache."""
     vectors: list[Optional[np.ndarray]] = []
+    total = len(images)
     embedded = 0
+    started = time.perf_counter()
     try:
-        for image in images:
+        for position, image in enumerate(images, start=1):
             raw = image.path.read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
             if cache.has(digest):
@@ -293,11 +296,16 @@ def embed_labelled_images(
             cache.put(digest, None if embedding is None else embedding.tolist())
             vectors.append(embedding)
             embedded += 1
-            if embedded % 500 == 0:
+            if embedded % 100 == 0 or position == total:
                 # Persist as we go: a long CPU run must not lose hours of work
                 # if it is interrupted.
                 cache.save()
-                log(f"embedded {embedded} images")
+                elapsed = time.perf_counter() - started
+                rate = embedded / elapsed if elapsed > 0 else 0.0
+                log(
+                    f"embedded {embedded}/{total} images "
+                    f"({100.0 * position / total:.1f}%, {rate:.1f} img/s)"
+                )
     finally:
         cache.save()
     undetected = sum(1 for vector in vectors if vector is None)

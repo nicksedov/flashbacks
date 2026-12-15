@@ -28,8 +28,10 @@ KPS = np.array(
 UNIT = np.zeros(EMBEDDING_DIM)
 UNIT[0] = 1.0
 
-#: Boxes narrower than SMALL_FACE_WIDTH (64 px) on a 128 px frame.
-SMALL_BOXES = [(10, 10, 30, 30), (40, 10, 60, 30), (70, 10, 90, 30)]
+#: Boxes narrower than SMALL_FACE_WIDTH (64 px) but wider than TINY_FACE_PX
+#: (23 px) on a 128 px frame. These exercise the batched small-face refinement
+#: path without being excluded by the tiny-face filter.
+SMALL_BOXES = [(10, 10, 40, 40), (50, 10, 80, 40), (90, 10, 120, 40)]
 
 
 def _frame_b64(width: int = FRAME_WIDTH) -> str:

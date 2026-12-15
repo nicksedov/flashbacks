@@ -42,6 +42,19 @@ CLUSTER_MIN_SIMILARITY = 0.4
 #: exemplar or a cover.
 SMALL_FACE_WIDTH = 64
 
+#: A face whose smaller side is at or below this many pixels is excluded from
+#: the analysis result entirely: it is never returned to core, never stored, and
+#: never sent through the recognizer. Measured on the production gallery (52k
+#: faces): only 79% of faces in the 20-23 px band reach the recognition
+#: threshold against their own person, so 1 in 5 is demonstrably linked to the
+#: wrong person. These faces waste detection and recognition compute without
+#: contributing reliable identity signals.
+#:
+#: The size of a face is its box's smaller side (``LEAST(width, height)``):
+#: bounding boxes are reported in the stored, un-rotated frame, so on a photo
+#: with EXIF orientation 5-8 the box width is the face's upright height.
+TINY_FACE_PX = 23
+
 #: A face whose smaller side is below this many pixels never takes part in
 #: clustering: alignment onto the 112x112 recognizer canvas interpolates so few
 #: real pixels that the vector is mostly resampling artefact. Measured on the

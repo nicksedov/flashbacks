@@ -33,6 +33,7 @@ from app.config import (
     CUDA_PROVIDERS,
     EMBEDDING_DIM,
     MIN_CLUSTERABLE_FACE_PX,
+    TINY_FACE_PX,
     QUALITY_ANCHOR_FLOOR,
     QUALITY_ROLL_SQUASH_DEG,
     QUALITY_SHARPNESS_REFERENCE,
@@ -404,15 +405,32 @@ class FaceEngine:
     def _describe_faces(
         self, img: np.ndarray, faces: list[Any], analysis: Any
     ) -> list[dict[str, Any]]:
-        """Return box, confidence and (refined) embedding for every detection."""
+        """Return box, confidence and (refined) embedding for every detection.
+
+        Detections whose smaller bounding-box side is at or below
+        ``TINY_FACE_PX`` are excluded entirely: they carry no reliable identity
+        signal (measured 79% recognition failure at 20-23 px on the production
+        gallery) and are never returned to core.
+        """
+        # Filter out tiny faces before any processing.
+        kept_faces = []
+        for face in faces:
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            width, height = x2 - x1, y2 - y1
+            if min(width, height) > TINY_FACE_PX:
+                kept_faces.append(face)
+
+        if not kept_faces:
+            return []
+
         descriptions = [
-            self._box_description(face, self._aligned_crop(img, face)) for face in faces
+            self._box_description(face, self._aligned_crop(img, face)) for face in kept_faces
         ]
 
         # Collect the refined small-face crops first: the recognizer can then be
         # called once per chunk instead of once per face.
         refinements: list[tuple[int, np.ndarray, Any]] = []
-        for index, face in enumerate(faces):
+        for index, face in enumerate(kept_faces):
             x1, y1, x2, y2 = (float(v) for v in face.bbox)
             if x2 - x1 >= SMALL_FACE_WIDTH:
                 continue
@@ -449,11 +467,25 @@ class FaceEngine:
         are measurable code rather than library internals. ``flip-tta``
         additionally embeds the horizontal mirror of each crop and keeps the
         L2-normalized mean of the two vectors (H2).
+
+        Detections whose smaller bounding-box side is at or below
+        ``TINY_FACE_PX`` are excluded entirely (see :meth:`_describe_faces`).
         """
+        # Filter out tiny faces before any processing.
+        kept_faces = []
+        for face in faces:
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            width, height = x2 - x1, y2 - y1
+            if min(width, height) > TINY_FACE_PX:
+                kept_faces.append(face)
+
+        if not kept_faces:
+            return []
+
         recognizer = analysis.models["recognition"]
         descriptions: list[dict[str, Any]] = []
         crops: list[np.ndarray] = []
-        for face in faces:
+        for face in kept_faces:
             aligned = self._aligned_crop(img, face)
             descriptions.append(self._box_description(face, aligned))
             crops.append(aligned)
@@ -466,7 +498,7 @@ class FaceEngine:
         # upscaled crop is detected (detection-only session) and re-embedded
         # (with the variant's flip rule), never through InsightFace's ``get``.
         refinements: list[tuple[int, np.ndarray, Any]] = []
-        for index, face in enumerate(faces):
+        for index, face in enumerate(kept_faces):
             x1, y1, x2, y2 = (float(v) for v in face.bbox)
             if x2 - x1 >= SMALL_FACE_WIDTH:
                 continue

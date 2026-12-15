@@ -90,13 +90,11 @@ def test_analyze_rejects_a_crop_face_that_is_not_the_detected_face(image) -> Non
 
     The refined embedding is only accepted when the face found in the crop sits
     where the original detection was; otherwise the neighbouring face's vector
-    would be stored and two different people would be merged. Both the standard
-    and fallback upscale passes must reject the neighbour.
+    would be stored and two different people would be merged.
     """
     detected = StubFace((10.0, 10.0, 40.0, 50.0), [1.0, 0.0, 0.0])
     neighbour = StubFace((500.0, 500.0, 560.0, 580.0), [0.0, 1.0, 0.0])
-    # Three get() calls: main detection, first upscale pass, fallback upscale pass.
-    analysis = SequencedAnalysis([[detected], [neighbour], [neighbour]])
+    analysis = SequencedAnalysis([[detected], [neighbour]])
     engine = FaceEngine()
     engine.ensure_loaded = lambda: analysis  # type: ignore[method-assign]
 

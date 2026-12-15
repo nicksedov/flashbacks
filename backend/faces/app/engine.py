@@ -44,8 +44,6 @@ from app.config import (
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
-    UPSCALE_FALLBACK_PADDING,
-    UPSCALE_FALLBACK_TARGET_WIDTH,
     UPSCALE_MIN_IOU,
     UPSCALE_PADDING,
     UPSCALE_TARGET_WIDTH,
@@ -678,23 +676,16 @@ class FaceEngine:
     ) -> Optional[tuple[np.ndarray, Any]]:
         """Find the face of an upscaled padded crop that refines one small face.
 
-        Two passes are tried. The first keeps ``UPSCALE_PADDING`` box widths of
-        context and upscales so the face is about ``UPSCALE_TARGET_WIDTH`` pixels
-        wide. When that pass finds no face overlapping the original detection, a
-        more aggressive second pass runs with ``UPSCALE_FALLBACK_PADDING`` and
-        ``UPSCALE_FALLBACK_TARGET_WIDTH`` — a wider crop and stronger zoom that
-        gives very small faces (20-23 px, where only 79% bind to their own person
-        on the production gallery) more real pixels to detect.
-
-        The detection in the crop must overlap the expected position
+        The crop keeps ``UPSCALE_PADDING`` box widths of context — a tight crop
+        starves the detector — and is upscaled so the face is about
+        ``UPSCALE_TARGET_WIDTH`` pixels wide before detection runs on it. The
+        detection in that crop must overlap the expected position
         (``UPSCALE_MIN_IOU``) or the frame embedding is kept. Returns the crop
-        and the matched detection, or ``None`` when neither pass yields a face.
+        and the matched detection, or ``None`` when the crop yields no face.
         """
         x1, y1, x2, y2 = box
         width, height = x2 - x1, y2 - y1
         center_x, center_y = (x1 + x2) / 2, (y1 + y2) / 2
-
-        # First pass: standard padding and target width.
         half = max(width, height) * UPSCALE_PADDING / 2
         left = int(max(0, center_x - half))
         top = int(max(0, center_y - half))
@@ -711,35 +702,9 @@ class FaceEngine:
         )
         upscaled = np.asarray(crop)
         faces = analysis.get(upscaled)
-
-        expected = (
-            (x1 - left) * scale,
-            (y1 - top) * scale,
-            (x2 - left) * scale,
-            (y2 - top) * scale,
-        )
-        best, best_iou = self._best_overlapping_face(faces, expected)
-        if best is not None and best_iou >= UPSCALE_MIN_IOU:
-            return upscaled, best
-
-        # Second pass: fallback with wider padding and stronger zoom.
-        half = max(width, height) * UPSCALE_FALLBACK_PADDING / 2
-        left = int(max(0, center_x - half))
-        top = int(max(0, center_y - half))
-        right = int(min(img.shape[1], center_x + half))
-        bottom = int(min(img.shape[0], center_y + half))
-        if right <= left or bottom <= top:
+        if not faces:
             return None
 
-        crop = Image.fromarray(img[top:bottom, left:right])
-        scale = UPSCALE_FALLBACK_TARGET_WIDTH / max(1.0, width)
-        crop = crop.resize(
-            (max(1, int(crop.width * scale)), max(1, int(crop.height * scale))),
-            Image.LANCZOS,
-        )
-        upscaled = np.asarray(crop)
-        faces = analysis.get(upscaled)
-
         expected = (
             (x1 - left) * scale,
             (y1 - top) * scale,
@@ -747,10 +712,9 @@ class FaceEngine:
             (y2 - top) * scale,
         )
         best, best_iou = self._best_overlapping_face(faces, expected)
-        if best is not None and best_iou >= UPSCALE_MIN_IOU:
-            return upscaled, best
-
-        return None
+        if best is None or best_iou < UPSCALE_MIN_IOU:
+            return None
+        return upscaled, best
 
     @staticmethod
     def _best_overlapping_face(

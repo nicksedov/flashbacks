@@ -35,7 +35,7 @@ def test_cluster_graph_accepts_aligned_face_facts() -> None:
         json={
             "faceIds": [1, 2],
             "photoIds": [10, 11],
-            "widths": [120.0, 80.0],
+            "widths": [120.0, 100.0],
             "qualities": [0.9, 0.8],
             "edges": _mutual(1, 2, 0.9),
         },

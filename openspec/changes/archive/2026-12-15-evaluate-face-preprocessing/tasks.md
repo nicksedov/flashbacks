@@ -46,15 +46,18 @@
 
 ## 10. Run the A/B (records, no rollout)
 
-> Deferred by explicit user decision: the implementation host has no A4000 GPU,
-> so 10.1–10.3 cannot produce protocol-comparable latency numbers. The deferral
-> and the missing gallery export are recorded in
-> [`docs/faces/preprocessing-ab.md`](../../docs/faces/preprocessing-ab.md:70);
-> the run is handed off to an A4000 host.
+> The A/B runs on the implementation host, which is CPU-only (ONNX Runtime
+> resolves `CPUExecutionProvider`; `nvidia-smi` is absent). The harness measures
+> latency on whatever provider the host resolves to and reports it next to the
+> numbers (`lfw_calibration calibrate --latency-calls N --latency-json PATH`),
+> so the CPU latency is recorded with its provider label and the GPU-host
+> latency guardrail is evaluated against the CPU measurement as a relative
+> comparison only. The missing gallery export is recorded in
+> [`docs/faces/preprocessing-ab.md`](../../docs/faces/preprocessing-ab.md:70).
 
-- [ ] 10.1 Run `calibrate` for `none` and `manual` on the LFW work directory, then `compare --baseline none --candidate manual`, and record the drift numbers in `docs/faces/preprocessing-ab.md`. — deferred (no A4000 host)
-- [ ] 10.2 Run `compare --baseline manual --candidate flip-tta` plus the `lfw_clustering` score of both, record Tier-1 accuracy, McNemar p, CI, latency measured on the A4000, and the rule verdict. — deferred (no A4000 host)
-- [ ] 10.3 Run `lfw_clustering score` with the quality gate off/on across a floor sweep (including `0.30`) and record B-cubed, identity merges, unassigned share, the max cross-identity cosine, and the rule verdict in `docs/faces/preprocessing-ab.md`. — deferred (no A4000 host)
+- [x] 10.1 On the LFW work directory, run `calibrate --variant none --keep --latency-calls 100 --latency-json latency-none.json` and `calibrate --variant manual --keep --latency-calls 100 --latency-json latency-manual.json` (CPU provider), then `compare --baseline none --candidate manual`, and record the drift numbers, the CPU latency medians and the provider label in `docs/faces/preprocessing-ab.md`.
+- [x] 10.2 Run `compare --baseline manual --candidate flip-tta` plus the `lfw_clustering score` of both variants, record Tier-1 accuracy, McNemar p, CI, the CPU-measured per-call latency (median of ≥ 100 analyze calls, labelled with the `cpu` provider) and the rule verdict.
+- [x] 10.3 Run `lfw_clustering score` with the quality gate off/on across a floor sweep (including `0.30`) and record B-cubed, identity merges, unassigned share, the max cross-identity cosine, and the rule verdict in `docs/faces/preprocessing-ab.md`.
 - [x] 10.4 If a production gallery export is available, measure the size-band own-person cosine table (the protocol of [`verification-calibration.md`](../../docs/faces/verification-calibration.md:185)) per variant and record it; otherwise record the gap explicitly in the A/B document.
 - [x] 10.5 Final full suite: `cd backend/faces && .venv/bin/python -m pytest tests/` and `node_modules/.bin/focused-spec run --scope current`; confirm green with the shipped defaults unchanged.
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import tarfile
 import urllib.error
 import zipfile
@@ -863,3 +864,94 @@ def test_calibration_downloads_when_no_dataset_exists(tmp_path: Path) -> None:
     assert code == 0
     assert opener.urls == [dataset_url(PAIRS_NAME), dataset_url(ARCHIVE_NAME)]
     assert not work_dir.exists()
+
+
+# ---------------------------------------------------------------------------
+# Latency measurement (CPU-capable latency guardrail)
+# ---------------------------------------------------------------------------
+
+
+class TimedFakeEngine(FakeEngine):
+    """FakeEngine that also answers ``provider_selection`` for the report."""
+
+    def provider_selection(self):
+        class _Selection:
+            active_provider = "cpu"
+
+        return _Selection()
+
+
+def test_measure_latency_reports_provider_and_summary() -> None:
+    engine = TimedFakeEngine({})
+    report = lfw.measure_latency(engine, base64.b64encode(b"x").decode(), calls=5)
+
+    assert report.provider == "cpu"
+    assert report.variant == "none"
+    assert report.calls == 5
+    assert report.median_ms >= 0.0
+    assert report.mean_ms >= report.median_ms - 1e-9
+    assert report.p95_ms >= report.median_ms
+
+
+def test_measure_latency_rejects_zero_calls() -> None:
+    engine = TimedFakeEngine({})
+    with pytest.raises(lfw.CalibrationError):
+        lfw.measure_latency(engine, base64.b64encode(b"x").decode(), calls=0)
+
+
+def test_engine_provider_defaults_to_unknown_without_selection() -> None:
+    class Bare:
+        pass
+
+    assert lfw.engine_provider(Bare()) == "unknown"
+
+
+def test_calibrate_latency_flags_report_and_write_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    images = fake_dataset(tmp_path)
+    engine = TimedFakeEngine(
+        {
+            images[ALICE_PORTRAIT]: ALICE_VECTOR,
+            images[ALICE_PROFILE]: ALICE_PROFILE_VECTOR,
+            images[BOB_PORTRAIT]: BOB_VECTOR,
+        }
+    )
+    out = tmp_path / "latency.json"
+
+    code = main(
+        [
+            "calibrate",
+            "--work-dir",
+            str(tmp_path),
+            "--keep",
+            "--latency-calls",
+            "3",
+            "--latency-json",
+            str(out),
+            "--quiet",
+        ],
+        engine_factory=lambda: engine,
+    )
+
+    assert code == 0
+    payload = json.loads(out.read_text())
+    assert payload["provider"] == "cpu"
+    assert payload["calls"] == 3
+    assert payload["variant"] == "none"
+    assert payload["medianMs"] >= 0.0
+
+
+def test_calibrate_latency_json_requires_latency_calls(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_dataset(tmp_path)
+    engine = TimedFakeEngine({})
+
+    code = main(
+        ["calibrate", "--work-dir", str(tmp_path), "--latency-json", "x.json"],
+        engine_factory=lambda: engine,
+    )
+
+    assert code == 1
+    assert "--latency-json requires --latency-calls" in capsys.readouterr().err

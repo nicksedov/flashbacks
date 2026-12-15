@@ -60,7 +60,7 @@ vi.mock("@/api/endpoints", () => endpoints)
 
 vi.mock("@/components/gallery/UnifiedLightbox", () => ({ UnifiedLightbox: () => null }))
 vi.mock("@/components/gallery/DeleteConfirmDialog", () => ({ DeleteConfirmDialog: () => null }))
-vi.mock("@/components/gallery/BulkDeleteDialog", () => ({ BulkDeleteDialog: () => null }))
+vi.mock("@/components/delete/DeleteFilesDialog", () => ({ DeleteFilesDialog: () => null }))
 vi.mock("@/components/gallery/BulkMoveDialog", () => ({ BulkMoveDialog: () => null }))
 vi.mock("@/components/ui/confirm-dialog", () => ({ ConfirmDialog: () => null }))
 

@@ -4,6 +4,8 @@
  * downloadImage, useFileExport, and inline handlers.
  */
 
+import { buildImageUrl } from "@/utils/buildImageUrl"
+
 /** Trigger a browser download for a URL with the given filename. */
 export function downloadUrl(url: string, fileName: string): void {
   const a = document.createElement("a")
@@ -24,6 +26,6 @@ export function downloadBlob(blob: Blob, fileName: string): void {
  * Shared between Gallery, EXIF, and Smart Search tabs.
  */
 export function downloadImage(path: string, fileName: string): void {
-  const imageUrl = `${import.meta.env.VITE_API_URL || ""}/api/image?path=${encodeURIComponent(path)}`
+  const imageUrl = buildImageUrl(path, "/api/image")
   downloadUrl(imageUrl, fileName)
 }

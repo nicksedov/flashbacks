@@ -211,6 +211,24 @@ Two conclusions drive the criteria in `app/config.py`:
   `MIN_CLUSTERABLE_FACE_PX = 32` (never clustered) and `SMALL_FACE_WIDTH = 64`
   (may join, may not found, never an exemplar or a cover).
 
+### Small-face refinement: two-pass upscale
+
+Faces narrower than `SMALL_FACE_WIDTH` (64 px) are re-embedded from an upscaled
+padded crop to give the detector more real pixels. The first pass keeps
+`UPSCALE_PADDING = 2.0` box widths of context and upscales to
+`UPSCALE_TARGET_WIDTH = 160` px. When that pass finds no face overlapping the
+original detection (IoU < `UPSCALE_MIN_IOU = 0.5`), a more aggressive fallback
+pass runs with `UPSCALE_FALLBACK_PADDING = 3.0` and
+`UPSCALE_FALLBACK_TARGET_WIDTH = 240` — a wider crop and stronger zoom that
+gives very small faces (20–23 px, where only 79 % bind to their own person on
+the production gallery) a better chance to be detected and correctly embedded.
+
+Both passes must still satisfy the IoU guard to prevent merging different
+people in dense group photos. The fallback adds one extra detector call per
+small face that fails the first pass, at the cost of a larger crop and more
+computation, but recovers faces that would otherwise keep their weak frame-level
+embedding.
+
 Cost of the floor when it was applied to the same gallery: 1 747 automatically
 assigned faces were detached, 24 of 1 727 people lost every face (none of them
 curated by the user) and were removed, and 413 hand-assigned faces stayed in

@@ -83,18 +83,41 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return data as T
 }
 
-export async function apiGet<T>(path: string, params?: Record<string, string>, signal?: AbortSignal): Promise<T> {
+interface RequestOptions {
+  method?: string
+  body?: BodyInit
+  json?: unknown
+  params?: Record<string, string>
+  signal?: AbortSignal
+}
+
+/**
+ * Single internal HTTP helper used by all api* wrappers. Builds the URL
+ * (with optional query params), performs the fetch with credentials, parses
+ * the JSON body and converts failures into ApiError (status + body retained)
+ * or a translated network Error. AbortErrors are re-thrown unchanged so
+ * callers can detect them via DOMException checks.
+ */
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const url = new URL(`${API_BASE_URL}${path}`, window.location.origin)
-  if (params) {
-    Object.entries(params).forEach(([key, value]) => {
+  if (options.params) {
+    Object.entries(options.params).forEach(([key, value]) => {
       url.searchParams.set(key, value)
     })
   }
 
+  const headers: Record<string, string> = {}
+  if (options.json !== undefined) {
+    headers["Content-Type"] = "application/json"
+  }
+
   try {
     const response = await fetch(url.toString(), {
+      method: options.method ?? "GET",
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
       credentials: "include",
-      signal,
+      body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
+      signal: options.signal,
     })
 
     return handleResponse<T>(response)
@@ -111,89 +134,26 @@ export async function apiGet<T>(path: string, params?: Record<string, string>, s
   }
 }
 
-export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: body ? JSON.stringify(body) : undefined,
-    })
-
-    return handleResponse<T>(response)
-  } catch (err) {
-    if (err instanceof ApiError) {
-      throw err
-    }
-    throw new Error(translateNetworkError(err))
-  }
+export function apiGet<T>(path: string, params?: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, { params, signal })
 }
 
-export async function apiDelete<T>(path: string): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "DELETE",
-      credentials: "include",
-    })
-
-    return handleResponse<T>(response)
-  } catch (err) {
-    if (err instanceof ApiError) {
-      throw err
-    }
-    throw new Error(translateNetworkError(err))
-  }
+export function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: "POST", json: body })
 }
 
-export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: body ? JSON.stringify(body) : undefined,
-    })
-
-    return handleResponse<T>(response)
-  } catch (err) {
-    if (err instanceof ApiError) {
-      throw err
-    }
-    throw new Error(translateNetworkError(err))
-  }
+export function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: "PUT", json: body })
 }
 
-export async function apiPatch<T>(path: string, body?: unknown): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: body ? JSON.stringify(body) : undefined,
-    })
-
-    return handleResponse<T>(response)
-  } catch (err) {
-    if (err instanceof ApiError) {
-      throw err
-    }
-    throw new Error(translateNetworkError(err))
-  }
+export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: "PATCH", json: body })
 }
 
-export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    })
+export function apiDelete<T>(path: string): Promise<T> {
+  return request<T>(path, { method: "DELETE" })
+}
 
-    return handleResponse<T>(response)
-  } catch (err) {
-    if (err instanceof ApiError) {
-      throw err
-    }
-    throw new Error(translateNetworkError(err))
-  }
+export function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  return request<T>(path, { method: "POST", body: formData })
 }

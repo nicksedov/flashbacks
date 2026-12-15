@@ -7,9 +7,10 @@ import { useGeoImages } from "@/hooks/useGeoImages"
 import { useTranslation } from "@/i18n"
 import { ArrowLeft, MapPin, ImageIcon } from "lucide-react"
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
-import { PaginationFooter } from "@/components/ui/pagination-footer"
+import { CollectionState } from "@/components/ui/collection-state"
 import { ViewHeader } from "@/components/ui/view-header"
 import { EmptyState } from "@/components/EmptyState"
+import type { GeoBounds } from "@/api/endpoints"
 import type { GalleryImageDTO, GeoCluster } from "@/types"
 import "@/lib/leaflet-icon-fix"
 
@@ -20,13 +21,6 @@ interface GalleryGeolocationViewProps {
 }
 
 type GeoViewMode = "map" | "grid"
-
-interface GeoBounds {
-  minLat: number
-  maxLat: number
-  minLng: number
-  maxLng: number
-}
 
 function createClusterIcon(cluster: GeoCluster): L.DivIcon {
   const { count } = cluster
@@ -232,32 +226,30 @@ export function GalleryGeolocationView({ onImageClick, onImageDownload, onImageD
           textValues={{ count: images.length.toString() }}
         />
 
-        {images.length === 0 && !imagesLoading ? (
-          <EmptyState
-            bordered
-            icon={ImageIcon}
-            title={t("geolocation.noGpsData")}
-            description={t("geolocation.noGpsDataHint")}
+        {/* The geolocation grid has no initial-load skeleton or error state of
+            its own; the cluster is already loaded when the view opens. */}
+        <CollectionState
+          initialized={true}
+          isLoading={imagesLoading}
+          isEmpty={images.length === 0}
+          empty={{
+            bordered: true,
+            icon: ImageIcon,
+            title: t("geolocation.noGpsData"),
+            description: t("geolocation.noGpsDataHint"),
+          }}
+          sentinelRef={sentinelRef}
+          hasMore={hasMore}
+          totalCount={images.length}
+          className="space-y-4"
+        >
+          <GalleryImageGrid
+            images={images}
+            onImageClick={onImageClick}
+            onImageDownload={onImageDownload}
+            onImageDelete={(image) => onImageDelete?.(image, () => removeGeoImage(image.id))}
           />
-        ) : (
-          <>
-            <GalleryImageGrid
-              images={images}
-              onImageClick={onImageClick}
-              onImageDownload={onImageDownload}
-              onImageDelete={(image) => onImageDelete?.(image, () => removeGeoImage(image.id))}
-            />
-            {/* Sentinel sits before the footer: the footer keeps a constant
-                height in every non-empty state, and this ordering guarantees
-                the sentinel can never be displaced by it. */}
-            <div ref={sentinelRef} className="h-4" />
-            <PaginationFooter
-              isLoading={imagesLoading}
-              hasMore={hasMore}
-              totalCount={images.length}
-            />
-          </>
-        )}
+        </CollectionState>
       </div>
     )
   }

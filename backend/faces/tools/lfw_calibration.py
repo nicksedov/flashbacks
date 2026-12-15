@@ -50,8 +50,16 @@ Usage
                                                [--shipped-threshold TAU]
                                                [--model-id ID]
                                                [--variant V]
+                                               [--latency-calls N]
+                                               [--latency-json PATH]
                                                [--kaggle-token-file PATH]
     python -m tools.lfw_calibration clean      [--work-dir PATH]
+
+The optional ``--latency-calls`` runs N timed analyze passes on one embedded
+image and reports the median/mean/p95 latency together with the execution
+provider the host resolved to, so the A/B latency guardrail can be measured on
+any host — the production GPU or a CPU-only machine — without a GPU-specific
+code path.
 
 ``--work-dir`` falls back to ``LFW_WORK_DIR`` and then to a fresh
 ``tempfile.mkdtemp(prefix="flashbacks-lfw-")`` directory outside the repository.
@@ -68,6 +76,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -693,9 +702,12 @@ def embed_images(
 ) -> dict[str, Optional[np.ndarray]]:
     """Embed every image the protocol mentions once, reusing cached vectors."""
     vectors: dict[str, Optional[np.ndarray]] = {}
+    names = distinct_pair_images(dataset.pairs)
+    total = len(names)
     embeddingd = 0
+    started = time.perf_counter()
     try:
-        for relative in distinct_pair_images(dataset.pairs):
+        for position, relative in enumerate(names, start=1):
             raw = (dataset.work_dir / relative).read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
             if cache.has(digest):
@@ -709,8 +721,13 @@ def embed_images(
             cache.put(digest, None if embedding is None else embedding.tolist())
             vectors[relative] = embedding
             embeddingd += 1
-            if embeddingd % 500 == 0:
-                log(f"embedded {embeddingd} images")
+            if embeddingd % 100 == 0 or position == total:
+                elapsed = time.perf_counter() - started
+                rate = embeddingd / elapsed if elapsed > 0 else 0.0
+                log(
+                    f"embedded {embeddingd}/{total} images "
+                    f"({100.0 * position / total:.1f}%, {rate:.1f} img/s)"
+                )
     finally:
         cache.save()
     undetected = sum(1 for vector in vectors.values() if vector is None)
@@ -1012,6 +1029,8 @@ def run_calibrate(
     keep: bool,
     apply_config: Optional[Path],
     variant: str = PREPROCESS_DEFAULT,
+    latency_calls: int = 0,
+    latency_json: Optional[Path] = None,
     log: Callable[[str], None] = print,
 ) -> int:
     """Score the protocol, sweep the threshold and enforce the acceptance floor."""
@@ -1042,6 +1061,27 @@ def run_calibrate(
         log(format_candidates(candidate_rows(baseline, selected)))
         log(format_sweep(rows, selected_threshold))
 
+        # Latency guardrail measurement: timed analyze passes on one image of
+        # the dataset, on whatever provider this host resolves to (CPU or GPU).
+        latency: Optional[LatencyReport] = None
+        if latency_calls > 0:
+            sample = next(
+                (name for name in embeddings if embeddings[name] is not None), None
+            )
+            if sample is None:
+                raise CalibrationError(
+                    "no embedded image available for the latency measurement"
+                )
+            raw = base64.b64encode((work_dir / sample).read_bytes()).decode("ascii")
+            latency = measure_latency(
+                engine.get(), raw, calls=latency_calls, variant=variant
+            )
+            log(format_latency(latency))
+            if latency_json is not None:
+                latency_json.write_text(
+                    json.dumps(latency.as_dict(), indent=2), encoding="utf-8"
+                )
+
         if round(baseline.mean, 6) < ACCEPTANCE_FLOOR:
             raise BelowFloor(
                 accuracy=baseline.mean,
@@ -1071,6 +1111,89 @@ def run_calibrate(
         shutil.rmtree(work_dir, ignore_errors=True)
         log(f"work directory removed: {work_dir}")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# Latency measurement (design D6 guardrail, CPU-capable)
+# ---------------------------------------------------------------------------
+
+#: Default number of timed analyze calls for the latency measurement.
+LATENCY_CALLS = 100
+
+
+@dataclass(frozen=True)
+class LatencyReport:
+    """Per-image analyze latency of one variant on the measurement host."""
+
+    variant: str
+    provider: str
+    calls: int
+    median_ms: float
+    mean_ms: float
+    p95_ms: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "variant": self.variant,
+            "provider": self.provider,
+            "calls": self.calls,
+            "medianMs": self.median_ms,
+            "meanMs": self.mean_ms,
+            "p95Ms": self.p95_ms,
+        }
+
+
+def engine_provider(engine: Any) -> str:
+    """Short name of the provider the engine resolves to (``cpu``/``cuda``)."""
+    selection = getattr(engine, "provider_selection", None)
+    if callable(selection):
+        resolved = selection()
+        provider = getattr(resolved, "active_provider", None)
+        if provider:
+            return str(provider)
+    return "unknown"
+
+
+def measure_latency(
+    engine: Any,
+    image_b64: str,
+    *,
+    calls: int = LATENCY_CALLS,
+    variant: str = PREPROCESS_DEFAULT,
+) -> LatencyReport:
+    """Time *calls* analyze passes on one image and summarise the latency.
+
+    The measurement runs wherever the engine runs — the production GPU host or
+    a CPU-only host — so the same guardrail procedure works on both; only the
+    absolute numbers differ. The provider is reported next to the numbers so a
+    CPU measurement is never mistaken for a GPU one.
+    """
+    if calls < 1:
+        raise CalibrationError("latency measurement needs at least one call")
+    durations: list[float] = []
+    for _ in range(calls):
+        started = time.perf_counter()
+        engine.analyze(image_b64)
+        durations.append((time.perf_counter() - started) * 1000.0)
+    ordered = sorted(durations)
+    index = min(len(ordered) - 1, int(round(0.95 * len(ordered))) - 1)
+    return LatencyReport(
+        variant=variant,
+        provider=engine_provider(engine),
+        calls=calls,
+        median_ms=ordered[len(ordered) // 2],
+        mean_ms=sum(ordered) / len(ordered),
+        p95_ms=ordered[max(0, index)],
+    )
+
+
+def format_latency(report: LatencyReport) -> str:
+    """One-line latency summary naming the provider it was measured on."""
+    return (
+        f"latency ({report.variant} on {report.provider}, {report.calls} calls): "
+        f"median {report.median_ms:.1f} ms, mean {report.mean_ms:.1f} ms, "
+        f"p95 {report.p95_ms:.1f} ms"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1397,6 +1520,21 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"model pack id used in the cache key (default: {DEFAULT_MODEL_ID})",
     )
     calibrate.add_argument(
+        "--latency-calls",
+        type=int,
+        default=0,
+        metavar="N",
+        help=(
+            "run N timed analyze passes on one embedded image and report the "
+            "median/mean/p95 latency of this host's provider (default: 0, off)"
+        ),
+    )
+    calibrate.add_argument(
+        "--latency-json",
+        metavar="PATH",
+        help="write the latency measurement as JSON (requires --latency-calls)",
+    )
+    calibrate.add_argument(
         "--quiet", action="store_true", help="only print failures"
     )
 
@@ -1501,6 +1639,12 @@ def main(
             arguments.model_id,
         )
         log = (lambda _message: None) if arguments.quiet else print
+        if arguments.latency_json and arguments.latency_calls <= 0:
+            print(
+                "calibrate failed: --latency-json requires --latency-calls >= 1",
+                file=sys.stderr,
+            )
+            return 1
         return run_calibrate(
             work_dir,
             downloader,
@@ -1517,6 +1661,12 @@ def main(
                 else None
             ),
             variant=arguments.variant,
+            latency_calls=arguments.latency_calls,
+            latency_json=(
+                Path(arguments.latency_json).expanduser()
+                if arguments.latency_json
+                else None
+            ),
             log=log,
         )
     raise CalibrationError(f"unknown command {arguments.command!r}")

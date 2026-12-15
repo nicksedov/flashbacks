@@ -83,3 +83,28 @@ export function relativePath(path: string, basePath: string): string {
   const rel = path.slice(basePath.length)
   return rel.startsWith("/") ? rel.slice(1) : rel
 }
+
+/**
+ * Group items by the directory path returned by `dirPathOf`, preserving the
+ * first-seen order of the directories and the item order within each group.
+ * The caller keeps its own display-name strategy (see `getRelativeFolderName`
+ * and `getBaseName`); this helper only owns the grouping itself.
+ */
+export function groupImagesByDirPath<T>(
+  images: T[],
+  dirPathOf: (image: T) => string
+): { dirPath: string; images: T[] }[] {
+  const map = new Map<string, T[]>()
+  const order: string[] = []
+
+  for (const image of images) {
+    const dir = dirPathOf(image)
+    if (!map.has(dir)) {
+      map.set(dir, [])
+      order.push(dir)
+    }
+    map.get(dir)!.push(image)
+  }
+
+  return order.map((dir) => ({ dirPath: dir, images: map.get(dir)! }))
+}

@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, memo } from "react"
+import { useState, useEffect, memo } from "react"
 import { ImageIcon, Loader2 } from "lucide-react"
 import { fetchThumbnail } from "@/api/endpoints"
+import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
 
 interface LazyThumbnailProps {
   path: string
@@ -24,26 +25,19 @@ export const LazyThumbnail = memo(function LazyThumbnail({
 }: LazyThumbnailProps) {
   const [src, setSrc] = useState<string | null>(null)
   const [visible, setVisible] = useState(false)
-  const containerRef = useRef<HTMLDivElement | null>(null)
 
+  const sentinelRef = useIntersectionObserver({
+    // One-shot: stop observing once the first intersection has been seen.
+    enabled: !visible && typeof IntersectionObserver !== "undefined",
+    rootMargin: "200px",
+    onIntersect: () => setVisible(true),
+  })
+
+  // Older browsers (and jsdom in tests) lack IntersectionObserver.
   useEffect(() => {
-    const element = containerRef.current
-    // Older browsers (and jsdom in tests) lack IntersectionObserver.
-    if (!element || typeof IntersectionObserver === "undefined") {
+    if (typeof IntersectionObserver === "undefined") {
       setVisible(true)
-      return
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: "200px" },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -60,7 +54,7 @@ export const LazyThumbnail = memo(function LazyThumbnail({
   }, [visible, path])
 
   return (
-    <div ref={containerRef} className="w-full h-full">
+    <div ref={sentinelRef} className="w-full h-full">
       {src ? (
         <img
           src={src}

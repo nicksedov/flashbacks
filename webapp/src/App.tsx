@@ -8,7 +8,7 @@ import { fetchFolders } from "@/api/endpoints"
 import { useTranslation } from "@/i18n"
 import { useSettings } from "@/providers/useSettings"
 import { useAuth } from "@/providers/useAuth"
-import { GallerySelectionProvider } from "@/providers/GallerySelectionContext"
+import { GallerySelectionProvider } from "@/providers/GallerySelectionProvider"
 import { LoginScreen } from "@/components/auth/LoginScreen"
 import { BootstrapSetupScreen } from "@/components/auth/BootstrapSetupScreen"
 import { UserProfile } from "@/components/auth/UserProfile"
@@ -21,7 +21,7 @@ const DeduplicationTab = lazy(() => import("@/components/tabs/DeduplicationTab")
 const OcrTab = lazy(() => import("@/components/tabs/OcrTab").then(module => ({ default: module.OcrTab })))
 const ExifTab = lazy(() => import("@/components/tabs/ExifTab").then(module => ({ default: module.ExifTab })))
 const AdminSettingsTab = lazy(() => import("@/components/tabs/AdminSettingsTab").then(module => ({ default: module.AdminSettingsTab })))
-const AdminPanel = lazy(() => import("@/components/auth/AdminPanel").then(module => ({ default: module.AdminPanel })))
+const AdminPanel = lazy(() => import("@/components/auth/admin/AdminPanel").then(module => ({ default: module.AdminPanel })))
 const SmartSearchTab = lazy(() => import("@/components/tabs/SmartSearchTab").then(module => ({ default: module.SmartSearchTab })))
 const PeopleTab = lazy(() => import("@/components/tabs/PeopleTab").then(module => ({ default: module.PeopleTab })))
 const AboutTab = lazy(() => import("@/components/tabs/AboutTab").then(module => ({ default: module.AboutTab })))

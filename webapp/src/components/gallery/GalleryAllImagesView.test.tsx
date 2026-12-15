@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen } from "@testing-library/react"
+import { useGalleryImages } from "@/hooks/useGalleryImages"
 import { GalleryAllImagesView } from "./GalleryAllImagesView"
 import { hasClass } from "@/test/dom"
 
@@ -12,16 +13,7 @@ vi.mock("@/api/endpoints", () => ({
 }))
 
 vi.mock("@/hooks/useGalleryImages", () => ({
-  useGalleryImages: () => ({
-    images: [],
-    totalImages: 0,
-    hasMore: false,
-    isLoading: false,
-    error: null,
-    initialized: false,
-    loadMore: vi.fn(),
-    removeImage: vi.fn(),
-  }),
+  useGalleryImages: vi.fn(),
 }))
 
 vi.mock("@/hooks/useGalleryFolders", () => ({
@@ -45,6 +37,20 @@ vi.mock("@/components/gallery/BulkMoveDialog", () => ({
 }))
 
 describe("GalleryAllImagesView", () => {
+  beforeEach(() => {
+    vi.mocked(useGalleryImages).mockReturnValue({
+      images: [],
+      totalImages: 0,
+      hasMore: false,
+      isLoading: false,
+      error: null,
+      initialized: false,
+      loadMore: vi.fn(),
+      reset: vi.fn(),
+      removeImage: vi.fn(),
+    } as unknown as ReturnType<typeof useGalleryImages>)
+  })
+
   it("stacks the search and sort controls vertically on mobile", () => {
     render(<GalleryAllImagesView onImageClick={vi.fn()} />)
 
@@ -128,5 +134,53 @@ describe("GalleryAllImagesView", () => {
     // The input fills its shrinkable cell; the fixed `sm:w-70` width only
     // applies from the `sm` breakpoint up, so it cannot force overflow on mobile.
     expect(hasClass(searchInput, "w-full", "sm:w-70")).toBe(true)
+  })
+
+  // design-system.list-state-shared / list-state-loading-skeleton:
+  // both the gallery and the OCR tab compose their collection screen
+  // through the same CollectionState primitive, so an empty collection
+  // renders the identical shared structure and the initial load renders
+  // skeletons rather than a spinner.
+  it("renders the shared collection state for the initial load and empty state", () => {
+    const galleryMock = vi.mocked(useGalleryImages)
+    galleryMock.mockReturnValue({
+      images: [],
+      totalImages: 0,
+      hasMore: false,
+      isLoading: true,
+      error: null,
+      initialized: false,
+      loadMore: vi.fn(),
+      reset: vi.fn(),
+      removeImage: vi.fn(),
+    } as unknown as ReturnType<typeof useGalleryImages>)
+
+    const { container } = render(<GalleryAllImagesView onImageClick={vi.fn()} />)
+
+    // Initial load renders the shared skeleton grid (animate-pulse) inside
+    // the CollectionState wrapper rather than a spinner-only loading screen.
+    const skeletons = container.querySelectorAll(".animate-pulse")
+    expect(skeletons.length).toBeGreaterThan(0)
+  })
+
+  it("renders the shared empty state once the collection is initialized and empty", () => {
+    vi.mocked(useGalleryImages).mockReturnValue({
+      images: [],
+      totalImages: 0,
+      hasMore: false,
+      isLoading: false,
+      error: null,
+      initialized: true,
+      loadMore: vi.fn(),
+      reset: vi.fn(),
+      removeImage: vi.fn(),
+    } as unknown as ReturnType<typeof useGalleryImages>)
+
+    const { container } = render(<GalleryAllImagesView onImageClick={vi.fn()} />)
+
+    // EmptyState is the shared structure: icon + title.
+    expect(screen.getByText("gallery.empty")).toBeTruthy()
+    // No skeletons remain once initialized.
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(0)
   })
 })

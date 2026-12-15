@@ -8,6 +8,7 @@ import { Calendar as CalendarIcon, ArrowDown, ArrowUp, Loader2 } from "lucide-re
 import { useTranslation } from "@/i18n"
 import type { GalleryImageDTO, CalendarDateGroup, CalendarMonthInfo, TimelineDateMarker } from "@/types"
 import { useCalendarData } from "@/hooks/useCalendarData"
+import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
 import { EmptyState } from "@/components/EmptyState"
 import { CalendarImageGrid } from "./CalendarImageGrid"
 import { CalendarWidget } from "./CalendarWidget"
@@ -40,7 +41,6 @@ export function GalleryCalendarView({ onImageClick, onImageDownload, onImageDele
 
   // Image preloading cache
   const preloadImageCache = useRef<Map<string, HTMLImageElement>>(new Map())
-  const sentinelRef = useRef<HTMLDivElement>(null)
 
   // Cursor-based pagination hook
   const calendarMonthKey = useMemo(() => {
@@ -51,6 +51,13 @@ export function GalleryCalendarView({ onImageClick, onImageDownload, onImageDele
 
   const calendar = useCalendarData({
     initialMonthYear: calendarMonthKey,
+  })
+
+  // Infinite scroll sentinel
+  const sentinelRef = useIntersectionObserver({
+    onIntersect: () => calendar.loadMore(),
+    enabled: calendar.hasMore && !calendar.isLoading,
+    dependencies: [calendar.loadMore],
   })
 
   // Track if user has manually navigated via timeline or calendar widget
@@ -146,25 +153,6 @@ export function GalleryCalendarView({ onImageClick, onImageDownload, onImageDele
 
     return () => clearTimeout(timer)
   }, [calendar.groups])
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && calendar.hasMore && !calendar.isLoading) {
-          calendar.loadMore()
-        }
-      },
-      { threshold: 0.1 }
-    )
-
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendar.hasMore, calendar.isLoading, calendar.loadMore])
 
   // Auto-load remaining pages for the target date after navigation.
   // When pendingDateLoad is set, this effect keeps calling loadMore()

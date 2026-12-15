@@ -5,17 +5,19 @@ import { useTranslation } from "@/i18n"
 import type { SmartSearchResult, EmbeddingBackfillStatus } from "@/types"
 import { UnifiedLightbox } from "@/components/gallery/UnifiedLightbox"
 import { SmartSearchTile } from "@/components/gallery/SmartSearchTile"
+import { EmptyState } from "@/components/EmptyState"
 import { DeleteConfirmDialog } from "@/components/gallery/DeleteConfirmDialog"
-import { BulkDeleteDialog } from "@/components/gallery/BulkDeleteDialog"
+import { DeleteFilesDialog } from "@/components/delete/DeleteFilesDialog"
 import { BulkMoveDialog } from "@/components/gallery/BulkMoveDialog"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useSmartSearch, MIN_QUERY_LENGTH } from "@/hooks/useSmartSearch"
-import { fetchEmbeddingStatus, startEmbeddingBackfill, stopEmbeddingBackfill, deleteFiles, moveFiles } from "@/api/endpoints"
+import { useDeleteFiles } from "@/hooks/useDeleteFiles"
+import { fetchEmbeddingStatus, startEmbeddingBackfill, stopEmbeddingBackfill, moveFiles } from "@/api/endpoints"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { usePolling } from "@/hooks/usePolling"
 import { useSettings } from "@/providers/useSettings"
-import { useGallerySelection } from "@/providers/useGallerySelection"
+import { useRegisteredSelectionActions } from "@/hooks/useRegisteredSelectionActions"
 import { downloadImage } from "@/lib/download"
 
 const DEBOUNCE_MS = 600
@@ -32,14 +34,34 @@ export function SmartSearchTab() {
 
   // Selection state
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
-  const { registerActions } = useGallerySelection()
 
   // Delete confirmation dialogs
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; fileName: string; path: string } | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [bulkDeleteResults, setBulkDeleteResults] = useState<SmartSearchResult[] | null>(null)
   const [bulkUseTrash, setBulkUseTrash] = useState(true)
-  const [permanentConfirmOpen, setPermanentConfirmOpen] = useState(false)
+
+  // Shared delete workflows (single + bulk)
+  const singleDelete = useDeleteFiles({
+    filePaths: deleteConfirm ? [deleteConfirm.path] : [],
+    useTrash: true,
+    onDeleted: () => {
+      if (deleteConfirm) {
+        removeResults([deleteConfirm.id])
+        setDeleteConfirm(null)
+      }
+    },
+  })
+  const bulkDelete = useDeleteFiles({
+    filePaths: bulkDeleteResults?.map((r) => r.path) ?? [],
+    useTrash: bulkUseTrash,
+    onDeleted: () => {
+      if (bulkDeleteResults) {
+        removeResults(bulkDeleteResults.map((r) => r.id))
+      }
+      setBulkDeleteResults(null)
+      setSelectedIds(new Set())
+    },
+  })
 
   // Embedding status polling
   const {
@@ -179,32 +201,14 @@ export function SmartSearchTab() {
     }
   }, [results, selectedIds, removeResults, t])
 
-  // Store callbacks in ref (updated in effect) to stabilize useEffect deps
-  const callbacksRef = useRef({ handleDeleteSelected, handleMoveSelected })
-
-  // Keep ref updated after each render
-  useEffect(() => {
-    callbacksRef.current = { handleDeleteSelected, handleMoveSelected }
+  // Register selection actions in context for Header display (shared hook).
+  useRegisteredSelectionActions(selectedCount, {
+    clear: () => {
+      setSelectedIds(new Set())
+    },
+    del: handleDeleteSelected,
+    move: handleMoveSelected,
   })
-
-  // Register selection actions in context for Header display
-  useEffect(() => {
-    if (selectedCount > 0) {
-      registerActions({
-        count: selectedCount,
-        clear: () => {
-          setSelectedIds(new Set())
-        },
-        del: callbacksRef.current.handleDeleteSelected,
-        move: callbacksRef.current.handleMoveSelected,
-      })
-    } else {
-      registerActions(null)
-    }
-    return () => {
-      registerActions(null)
-    }
-  }, [selectedCount, registerActions])
 
   // --- Download handler ---
 
@@ -219,58 +223,14 @@ export function SmartSearchTab() {
   }, [])
 
   const handleConfirmDelete = useCallback(async () => {
-    if (!deleteConfirm) return
-    setIsDeleting(true)
-    try {
-      await deleteFiles({
-        filePaths: [deleteConfirm.path],
-        trashDir: trashDir || "",
-      })
-      removeResults([deleteConfirm.id])
-      setDeleteConfirm(null)
-    } catch (err) {
-      console.error("Failed to delete file:", err)
-      toast.error(t("deleteFiles.errorFailed"))
-    } finally {
-      setIsDeleting(false)
-    }
-  }, [deleteConfirm, trashDir, removeResults, t])
+    await singleDelete.confirmDelete()
+  }, [singleDelete])
 
   // --- Bulk delete handler ---
 
-  const executeBulkDelete = useCallback(async () => {
-    if (!bulkDeleteResults || bulkDeleteResults.length === 0) return
-    setPermanentConfirmOpen(false)
-    setIsDeleting(true)
-    try {
-      const result = await deleteFiles({
-        filePaths: bulkDeleteResults.map((r) => r.path),
-        trashDir: bulkUseTrash ? trashDir : "",
-      })
-      removeResults(bulkDeleteResults.map((r) => r.id))
-      setBulkDeleteResults(null)
-      setSelectedIds(new Set())
-      if (result.failed > 0) {
-        toast.info(t("deleteFiles.successWithFailed", { count: result.success, failed: result.failed }))
-      }
-    } catch (err) {
-      console.error("Failed to delete files:", err)
-      toast.error(t("deleteFiles.errorFailed"))
-    } finally {
-      setIsDeleting(false)
-    }
-  }, [bulkDeleteResults, bulkUseTrash, trashDir, t, removeResults])
-
   const handleConfirmBulkDelete = useCallback(() => {
-    if (!bulkDeleteResults || bulkDeleteResults.length === 0) return
-
-    if (!bulkUseTrash || !trashDir) {
-      setPermanentConfirmOpen(true)
-      return
-    }
-
-    void executeBulkDelete()
-  }, [bulkDeleteResults, bulkUseTrash, trashDir, executeBulkDelete])
+    void bulkDelete.confirmDelete()
+  }, [bulkDelete])
 
   const hasEmbeddings = embeddingStatus && embeddingStatus.progress.total > 0
   const needsBackfill = embeddingStatus && !embeddingStatus.running && embeddingStatus.progress.remaining > 0
@@ -417,20 +377,22 @@ export function SmartSearchTab() {
 
       {/* Empty state (searched but no results) */}
       {!isLoading && searched && total === 0 && !error && (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <Search className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-medium">{t("smartSearch.empty")}</h3>
-          <p className="text-sm text-muted-foreground mt-1">{t("smartSearch.emptyHint")}</p>
-        </div>
+        <EmptyState
+          size="md"
+          icon={Search}
+          title={t("smartSearch.empty")}
+          hint={t("smartSearch.emptyHint")}
+        />
       )}
 
       {/* Initial empty state */}
       {!searched && !isLoading && (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <Search className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-medium">{t("smartSearch.startTitle")}</h3>
-          <p className="text-sm text-muted-foreground mt-1">{t("smartSearch.startHint")}</p>
-        </div>
+        <EmptyState
+          size="md"
+          icon={Search}
+          title={t("smartSearch.startTitle")}
+          hint={t("smartSearch.startHint")}
+        />
       )}
 
       {/* Results grid */}
@@ -464,11 +426,11 @@ export function SmartSearchTab() {
         open={!!deleteConfirm}
         onCancel={() => setDeleteConfirm(null)}
         onConfirm={handleConfirmDelete}
-        loading={isDeleting}
+        loading={singleDelete.isDeleting}
       />
 
       {/* Bulk delete dialog */}
-      <BulkDeleteDialog
+      <DeleteFilesDialog
         count={bulkDeleteResults?.length ?? 0}
         open={!!bulkDeleteResults}
         onCancel={() => setBulkDeleteResults(null)}
@@ -476,20 +438,20 @@ export function SmartSearchTab() {
         useTrash={bulkUseTrash}
         onUseTrashChange={setBulkUseTrash}
         trashDir={trashDir}
-        loading={isDeleting}
+        loading={bulkDelete.isDeleting}
         idSuffix="-smart"
       />
 
       {/* Permanent delete confirmation (shown when trash is disabled) */}
       <ConfirmDialog
-        open={permanentConfirmOpen}
-        onOpenChange={(open) => !open && setPermanentConfirmOpen(false)}
+        open={bulkDelete.permanentConfirmOpen}
+        onOpenChange={(open) => !open && bulkDelete.closePermanentConfirm()}
         title={t("deleteFiles.title")}
         description={t("deleteFiles.confirmPermanent")}
-        confirmLabel={isDeleting ? t("deleteFiles.deleting") : t("common.delete")}
+        confirmLabel={bulkDelete.isDeleting ? t("deleteFiles.deleting") : t("common.delete")}
         cancelLabel={t("common.cancel")}
-        onConfirm={() => void executeBulkDelete()}
-        loading={isDeleting}
+        onConfirm={() => void bulkDelete.confirmDelete()}
+        loading={bulkDelete.isDeleting}
         destructive
       />
 

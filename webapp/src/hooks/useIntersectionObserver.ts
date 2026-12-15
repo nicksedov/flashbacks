@@ -7,6 +7,8 @@ export interface UseIntersectionObserverOptions {
   enabled?: boolean
   /** IntersectionObserver threshold */
   threshold?: number
+  /** IntersectionObserver rootMargin (prefetch distance for sentinels) */
+  rootMargin?: string
   /** Additional dependencies that should reset the observer */
   dependencies?: unknown[]
 }
@@ -19,6 +21,7 @@ export function useIntersectionObserver({
   onIntersect,
   enabled = true,
   threshold = 0.1,
+  rootMargin = "0px",
   dependencies = [],
 }: UseIntersectionObserverOptions) {
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -41,13 +44,13 @@ export function useIntersectionObserver({
           onIntersectRef.current()
         }
       },
-      { threshold }
+      { threshold, rootMargin }
     )
 
     observer.observe(sentinel)
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, threshold, ...dependencies])
+  }, [enabled, threshold, rootMargin, ...dependencies])
 
   return sentinelRef
 }

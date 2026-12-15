@@ -3,18 +3,16 @@ import { toast } from "sonner"
 import { GalleryImageGrid } from "@/components/gallery/GalleryImageGrid"
 import { useGalleryImages } from "@/hooks/useGalleryImages"
 import { useGalleryFolders } from "@/hooks/useGalleryFolders"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ErrorBanner } from "@/components/ui/error-banner"
+import { CollectionState } from "@/components/ui/collection-state"
 import { InputWithIcon } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/EmptyState"
 import { ImageIcon, ArrowDown, ArrowUp, Search, X, List } from "lucide-react"
 import { useTranslation } from "@/i18n"
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver"
-import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { ViewHeader } from "@/components/ui/view-header"
 import { InfoPopover } from "@/components/ui/info-popover"
-import { useGallerySelection } from "@/providers/useGallerySelection"
+import { useRegisteredSelectionActions } from "@/hooks/useRegisteredSelectionActions"
 import { BulkMoveDialog } from "@/components/gallery/BulkMoveDialog"
 import { moveFiles } from "@/api/endpoints"
 import type { GalleryImageDTO } from "@/types"
@@ -35,7 +33,6 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
     useGalleryImages("allImages", sortOrder, searchQuery || undefined)
   const { folders: rootFolders } = useGalleryFolders()
   const { t } = useTranslation()
-  const { registerActions } = useGallerySelection()
 
   // Debounce search input (500ms delay)
   useEffect(() => {
@@ -162,32 +159,14 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
 
   const selectedCount = selectedIds.size
 
-  // Store callbacks in ref (updated in effect) to stabilize useEffect deps
-  const callbacksRef = useRef({ handleDeleteSelected, handleMoveSelected })
-
-  // Keep ref updated after each render
-  useEffect(() => {
-    callbacksRef.current = { handleDeleteSelected, handleMoveSelected }
+  // Register selection actions in context for Header display (shared hook).
+  useRegisteredSelectionActions(selectedCount, {
+    clear: () => {
+      setSelectedIds(new Set())
+    },
+    del: handleDeleteSelected,
+    move: handleMoveSelected,
   })
-
-  // Register selection actions in context for Header display
-  useEffect(() => {
-    if (selectedCount > 0) {
-      registerActions({
-        count: selectedCount,
-        clear: () => {
-          setSelectedIds(new Set())
-        },
-        del: callbacksRef.current.handleDeleteSelected,
-        move: callbacksRef.current.handleMoveSelected,
-      })
-    } else {
-      registerActions(null)
-    }
-    return () => {
-      registerActions(null)
-    }
-  }, [selectedCount, registerActions])
 
   const countText = totalImages === 1
     ? t("gallery.imageCountOne", { count: totalImages.toLocaleString() })
@@ -264,60 +243,49 @@ export function GalleryAllImagesView({ onImageClick, onImageDownload, onImageDel
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} />}
-
-      {!initialized ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 w-full rounded-lg" />
-          ))}
-        </div>
-      ) : images.length === 0 && !isLoading ? (
+      {/* No-results state is a search-scoped empty message, not the
+          collection-level empty state, so it stays outside CollectionState. */}
+      {initialized && searchQuery && images.length === 0 && !isLoading ? (
         <EmptyState
           size="sm"
-          icon={ImageIcon}
-          title={t("gallery.empty")}
-          description={t("gallery.emptyHint")}
+          icon={Search}
+          title={t("gallery.search.noResults", { query: searchQuery })}
+          description={t("gallery.search.noResultsHint")}
         />
       ) : (
-        <>
-          {searchQuery && images.length === 0 && !isLoading ? (
-            <EmptyState
-              size="sm"
-              icon={Search}
-              title={t("gallery.search.noResults", { query: searchQuery })}
-              description={t("gallery.search.noResultsHint")}
-            />
-          ) : (
-            <>
-              {searchQuery && (
-                <div className="text-xs text-muted-foreground px-0.5">
-                  {t("gallery.search.resultsCount", { shown: images.length, total: totalImages })}
-                </div>
-              )}
-              <GalleryImageGrid
-                images={images}
-                onImageClick={handleImageClick}
-                onImageDownload={onImageDownload}
-                onImageDelete={(image) => onImageDelete?.(image, () => removeImage(image.id))}
-                rootFolders={rootFolders}
-                selectedIds={selectedIds}
-                selectionModeActive={selectedIds.size > 0}
-                onToggleSelection={handleToggleSelection}
-                onRangeSelection={handleRangeSelection}
-                groupByFolder={false}
-              />
-
-              <div ref={sentinelRef} className="h-4" />
-
-              <PaginationFooter
-                isLoading={isLoading}
-                hasMore={hasMore}
-                totalCount={totalImages}
-              />
-            </>
+        <CollectionState
+          initialized={initialized}
+          isLoading={isLoading}
+          error={error}
+          isEmpty={images.length === 0}
+          empty={{
+            icon: ImageIcon,
+            title: t("gallery.empty"),
+            description: t("gallery.emptyHint"),
+          }}
+          sentinelRef={sentinelRef}
+          hasMore={hasMore}
+          totalCount={totalImages}
+          className="space-y-4"
+        >
+          {searchQuery && (
+            <div className="text-xs text-muted-foreground px-0.5">
+              {t("gallery.search.resultsCount", { shown: images.length, total: totalImages })}
+            </div>
           )}
-        </>
+          <GalleryImageGrid
+            images={images}
+            onImageClick={handleImageClick}
+            onImageDownload={onImageDownload}
+            onImageDelete={(image) => onImageDelete?.(image, () => removeImage(image.id))}
+            rootFolders={rootFolders}
+            selectedIds={selectedIds}
+            selectionModeActive={selectedIds.size > 0}
+            onToggleSelection={handleToggleSelection}
+            onRangeSelection={handleRangeSelection}
+            groupByFolder={false}
+          />
+        </CollectionState>
       )}
       {/* Bulk move dialog */}
       <BulkMoveDialog

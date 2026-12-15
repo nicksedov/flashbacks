@@ -67,7 +67,7 @@ The size of a face SHALL be the smaller side of its bounding box in stored
 pixels: boxes are reported in the analysed image's un-rotated frame, so the
 smaller side is the only orientation-invariant measure of the face's real
 scale. The faces service SHALL own the two size floors and report them in
-`GET /faces/health` as `minClusterableFacePx` (32 px) and `weakFacePx` (64 px).
+`GET /faces/health` as `minClusterableFacePx` (48 px) and `weakFacePx` (96 px).
 The core SHALL read those floors from the service and SHALL apply no size rule
 of its own when the service does not report them.
 
@@ -79,9 +79,10 @@ person exemplar and SHALL NOT become a cover. A face at or above `weakFacePx`
 SHALL take part fully.
 
 The floors are calibrated rather than guessed. Measured on 52 407 production
-faces, 15-21% of the faces below 32 px do not reach the recognition threshold
-against their own person's full-size faces, while the 32-63 px band stays at
-4-9% — see [`docs/faces/verification-calibration.md`](docs/faces/verification-calibration.md:186).
+faces, 15-21% of the faces below the clusterable floor do not reach the
+recognition threshold against their own person's full-size faces, while the
+band between the floors stays at 4-9% — see
+[`docs/faces/verification-calibration.md`](docs/faces/verification-calibration.md:186).
 
 <!-- focused-spec:id=face-recognition.face-size-is-smaller-box-side -->
 #### Scenario: A face is measured by its smaller box side

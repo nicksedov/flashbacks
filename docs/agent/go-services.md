@@ -67,8 +67,8 @@ humans.
   the service as `widths`): boxes live in the un-rotated frame, so on a photo
   with EXIF orientation 5-8 the box width is the face's upright height. A rule
   written against `width` alone misjudges those faces.
-- Roles: below `MIN_CLUSTERABLE_FACE_PX` (32) a face is never clustered and never
-  assigned; below `SMALL_FACE_WIDTH` (64) it may join a person but cannot found
+- Roles: below `MIN_CLUSTERABLE_FACE_PX` (48) a face is never clustered and never
+  assigned; below `SMALL_FACE_WIDTH` (96) it may join a person but cannot found
   one and is never an exemplar or a cover.
 - `manual_assignment` and `people.manual` are **user decisions**: the job never
   detaches or deletes them, even when a size rule says otherwise.

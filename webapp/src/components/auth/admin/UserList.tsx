@@ -23,6 +23,7 @@ export interface UserListProps {
   onResetPassword: (user: UserDTO) => void
   onDelete: (user: UserDTO) => Promise<void>
   onToggleActive: (user: UserDTO) => Promise<void>
+  onApprove: (user: UserDTO) => void
 }
 
 export function UserList({
@@ -33,6 +34,7 @@ export function UserList({
   onResetPassword,
   onDelete,
   onToggleActive,
+  onApprove,
 }: UserListProps) {
   const { t } = useTranslation()
   const [pendingDelete, setPendingDelete] = useState<UserDTO | null>(null)
@@ -81,6 +83,7 @@ export function UserList({
               onResetPassword={() => onResetPassword(u)}
               onDelete={() => setPendingDelete(u)}
               onToggleActive={() => onToggleActive(u)}
+              onApprove={() => onApprove(u)}
             />
           ))}
         </div>

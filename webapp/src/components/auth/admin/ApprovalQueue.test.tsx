@@ -154,6 +154,7 @@ describe("UserCard", () => {
         onResetPassword={noop}
         onDelete={noop}
         onToggleActive={async () => {}}
+        onApprove={noop}
       />
     )
   }
@@ -169,6 +170,30 @@ describe("UserCard", () => {
     renderCard(makeUser({ accountStatus: "rejected" }))
 
     expect(screen.getByText("Rejected")).toBeTruthy()
+  })
+
+  it("offers a re-approve action for a rejected account", () => {
+    const onApprove = vi.fn()
+    renderEn(
+      <UserCard
+        user={makeUser({ accountStatus: "rejected" })}
+        isCurrentUser={false}
+        onEdit={noop}
+        onResetPassword={noop}
+        onDelete={noop}
+        onToggleActive={async () => {}}
+        onApprove={onApprove}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    expect(onApprove).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers no approve action for an active account", () => {
+    renderCard(makeUser({ accountStatus: "active", isActive: true }))
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   })
 
   it("renders the active/enabled state only once for an approved active account", () => {

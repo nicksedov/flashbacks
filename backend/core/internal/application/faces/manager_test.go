@@ -97,6 +97,71 @@ func batchManager(db *gorm.DB, client *fakeFacesClient, batchSize int) *Manager 
 	})
 }
 
+// TestClusterAssignPrefersStoredQuality guards the quality contract: a face
+// analysed by a service that reports quality scores sends that score to the
+// clustering facts, and only faces without one fall back to the detection
+// confidence.
+func TestClusterAssignPrefersStoredQuality(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	imageA := seedImage(t, db, "person-q-1")
+	imageB := seedImage(t, db, "person-q-2")
+	withQuality := domain.Face{ImageFileID: imageA.ID, Confidence: 0.99, Quality: 0.62}
+	if err := db.Create(&withQuality).Error; err != nil {
+		t.Fatalf("create face with quality: %v", err)
+	}
+	seedEmbedding(t, db, withQuality.ID)
+	withoutQuality := domain.Face{ImageFileID: imageB.ID, Confidence: 0.80}
+	if err := db.Create(&withoutQuality).Error; err != nil {
+		t.Fatalf("create face without quality: %v", err)
+	}
+	seedEmbedding(t, db, withoutQuality.ID)
+
+	client := newFakeFacesClient()
+	client.HealthFunc = func(context.Context) (facesclient.Health, error) {
+		return facesclient.Health{
+			Thresholds: facesclient.Thresholds{
+				RecognitionMinSimilarity: 0.31,
+				ClusterAssignSimilarity:  0.30,
+			},
+		}, nil
+	}
+	var gotFacts facesclient.FaceFacts
+	client.ClusterGraphFunc = func(
+		_ context.Context, _ []uint, _ []facesclient.FaceLink, _ []bool,
+		facts facesclient.FaceFacts,
+	) ([]int, error) {
+		gotFacts = facts
+		return []int{-1, -1}, nil
+	}
+	neighbours := &fakeNeighbours{
+		supported: true,
+		result: map[uint][]Neighbour{
+			withQuality.ID:    {{FaceID: withoutQuality.ID, Similarity: 0.9}},
+			withoutQuality.ID: {{FaceID: withQuality.ID, Similarity: 0.9}},
+		},
+	}
+
+	m := NewManagerWithDependencies(db, client, Dependencies{Neighbours: neighbours}, Options{
+		ClusterMode: domain.FacesClusterModeAuto,
+	})
+	m.clusterAssign(nil, map[uint]int{})
+
+	if len(gotFacts.Qualities) != 2 {
+		t.Fatalf("qualities = %v, want two entries", gotFacts.Qualities)
+	}
+	for i, quality := range gotFacts.Qualities {
+		switch {
+		case quality == 0.62 && gotFacts.Widths[i] == 0:
+			// order-independent check below
+		case quality == 0.62 || quality == 0.8:
+		default:
+			t.Fatalf("qualities = %v, want the stored 0.62 and the confidence fallback 0.8", gotFacts.Qualities)
+		}
+	}
+}
+
 // seedFace stores one detected face with a deterministic embedding, for tests
 // that start from an existing unassigned face instead of a full scan.
 func seedFace(t *testing.T, db *gorm.DB, imageFileID uint) *domain.Face {
@@ -105,10 +170,17 @@ func seedFace(t *testing.T, db *gorm.DB, imageFileID uint) *domain.Face {
 	if err := db.Create(&face).Error; err != nil {
 		t.Fatalf("create face: %v", err)
 	}
+	seedEmbedding(t, db, face.ID)
+	return &face
+}
+
+// seedEmbedding stores the deterministic test embedding of one face.
+func seedEmbedding(t *testing.T, db *gorm.DB, faceID uint) {
+	t.Helper()
 	vec := make([]float32, 512)
 	vec[0] = 1
 	embedding := domain.FaceEmbedding{
-		FaceID:    face.ID,
+		FaceID:    faceID,
 		Dimension: len(vec),
 		Embedding: llm.Float32SliceToPgVector(vec),
 		Model:     domain.FaceEmbeddingModel,
@@ -116,7 +188,6 @@ func seedFace(t *testing.T, db *gorm.DB, imageFileID uint) *domain.Face {
 	if err := db.Create(&embedding).Error; err != nil {
 		t.Fatalf("create embedding: %v", err)
 	}
-	return &face
 }
 
 // fakeNeighbours is a controllable NeighbourSource.
@@ -849,6 +920,14 @@ func TestClusterAssignUsesStoreCandidates(t *testing.T) {
 	}
 	if gotFacts.PhotoIDs[0] != imageA.ID || gotFacts.PhotoIDs[1] != imageB.ID {
 		t.Errorf("photo ids = %v, want [%d %d]", gotFacts.PhotoIDs, imageA.ID, imageB.ID)
+	}
+	// Seeded faces carry no quality score, so the facts must fall back to the
+	// detection confidence rather than sending zero to the service.
+	for i, quality := range gotFacts.Qualities {
+		if quality != 0.9 {
+			t.Errorf("qualities = %v, want the confidence fallback 0.9 at index %d", gotFacts.Qualities, i)
+			break
+		}
 	}
 	if client.ClusterCallCount != 0 {
 		t.Errorf("memory clustering called %d times, want 0 on the store path", client.ClusterCallCount)

@@ -817,8 +817,18 @@ type exemplarCandidate struct {
 	vector  []float32
 }
 
+// faceScore ranks a face by the analysis quality score reported by the faces
+// service, falling back to the detection confidence when the service did not
+// report one — the same rule the recognition job applies.
+func faceScore(face domain.Face) float32 {
+	if face.Quality > 0 {
+		return face.Quality
+	}
+	return face.Confidence
+}
+
 // chooseExemplars picks up to exemplarLimit reference faces: the highest
-// confidence face of every distinct photo, highest confidence first — the same
+// quality face of every distinct photo, highest quality first — the same
 // selection rule the recognition job applies.
 func chooseExemplars(faces []domain.Face, embeddings map[uint][]float32) []exemplarCandidate {
 	bestPerImage := make(map[uint]domain.Face, len(faces))
@@ -827,7 +837,7 @@ func chooseExemplars(faces []domain.Face, embeddings map[uint][]float32) []exemp
 			continue
 		}
 		current, ok := bestPerImage[face.ImageFileID]
-		if !ok || face.Confidence > current.Confidence {
+		if !ok || faceScore(face) > faceScore(current) {
 			bestPerImage[face.ImageFileID] = face
 		}
 	}
@@ -836,7 +846,7 @@ func chooseExemplars(faces []domain.Face, embeddings map[uint][]float32) []exemp
 	for _, face := range bestPerImage {
 		candidates = append(candidates, exemplarCandidate{
 			faceID:  face.ID,
-			quality: face.Confidence,
+			quality: faceScore(face),
 			vector:  embeddings[face.ID],
 		})
 	}

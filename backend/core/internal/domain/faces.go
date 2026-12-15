@@ -117,9 +117,14 @@ type Face struct {
 	Width            float32   `json:"width"`
 	Height           float32   `json:"height"`
 	Confidence       float32   `json:"confidence"`
-	EmbeddingID      uint      `gorm:"default:0" json:"embeddingId"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	// Quality is the composite quality score in [0, 1] reported by the faces
+	// service at analysis time (sharpness, pose, detection confidence). Zero
+	// when the service did not report one; the recognition pass then falls
+	// back to Confidence.
+	Quality     float32   `json:"quality"`
+	EmbeddingID uint      `gorm:"default:0" json:"embeddingId"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // TableName overrides the default GORM table name.

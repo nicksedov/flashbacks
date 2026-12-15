@@ -213,11 +213,11 @@ Two conclusions drive the criteria in `app/config.py`:
 
 ### Tiny-face exclusion and small-face refinement
 
-Faces whose smaller bounding-box side is at or below `TINY_FACE_PX = 23` px are
+Faces whose smaller bounding-box side is at or below `TINY_FACE_PX = 24` px are
 excluded from the `/faces/analyze` result entirely: they are never returned to
 core, never stored, and never sent through the recognizer. This is a hard
-filter applied before any processing. The 23 px floor is calibrated on the
-production gallery (52 407 faces): only 79 % of faces in the 20–23 px band
+filter applied before any processing. The 24 px floor is calibrated on the
+production gallery (52 407 faces): only 79 % of faces in the 20–24 px band
 reach the recognition threshold against their own person, so 1 in 5 is
 demonstrably linked to the wrong person. These faces waste detection and
 recognition compute without contributing reliable identity signals.
@@ -244,7 +244,7 @@ The three size floors work together:
 
 | Floor | Value | Effect |
 |---|---|---|
-| `TINY_FACE_PX` | 23 px | Excluded from analyze entirely — never returned to core |
+| `TINY_FACE_PX` | 24 px | Excluded from analyze entirely — never returned to core |
 | `MIN_CLUSTERABLE_FACE_PX` | 32 px | Returned but never clustered — stays unassigned |
 | `SMALL_FACE_WIDTH` | 64 px | Clustered but may not found a person, never an exemplar |
 

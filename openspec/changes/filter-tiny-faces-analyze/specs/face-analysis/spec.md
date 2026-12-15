@@ -5,7 +5,7 @@
 ### Requirement: Faces at or below the tiny-face floor are excluded from analysis
 
 The faces service SHALL exclude every detection whose smaller bounding-box side
-is at or below the tiny-face floor (23 px) from the analysis responses.
+is at or below the tiny-face floor (24 px) from the analysis responses.
 Excluded detections SHALL NOT be returned to the caller at all.
 
 <!-- focused-spec:id=face-analysis.tiny-face-excluded -->
@@ -15,9 +15,9 @@ Excluded detections SHALL NOT be returned to the caller at all.
 - **THEN** the analyze response contains zero faces
 
 <!-- focused-spec:id=face-analysis.tiny-face-boundary -->
-#### Scenario: A 24 px face is present in the analyze response
+#### Scenario: A 25 px face is present in the analyze response
 
-- **WHEN** an image contains one face whose smaller bounding-box side is 24 px
+- **WHEN** an image contains one face whose smaller bounding-box side is 25 px
 - **THEN** the analyze response contains that face with its box and embedding
 
 ### Requirement: The tiny-face floor is reported by health
@@ -29,4 +29,4 @@ as `tinyFacePx`.
 #### Scenario: Health reports the tiny-face floor
 
 - **WHEN** the health endpoint is called
-- **THEN** the response `thresholds` object contains `tinyFacePx` equal to 23
+- **THEN** the response `thresholds` object contains `tinyFacePx` equal to 24

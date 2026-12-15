@@ -1249,7 +1249,8 @@ func storedFingerprint(t *testing.T, db *gorm.DB) string {
 }
 
 // TestConfigFingerprintRecordedAfterSuccess guards that a completed pass stores
-// the fingerprint of the configuration that produced the vectors.
+// the fingerprint of the configuration that produced the vectors together with
+// the time of that success.
 func TestConfigFingerprintRecordedAfterSuccess(t *testing.T) {
 	db, cleanup := testutil.NewTestDB(t)
 	defer cleanup()
@@ -1260,6 +1261,54 @@ func TestConfigFingerprintRecordedAfterSuccess(t *testing.T) {
 
 	if got := storedFingerprint(t, db); got != "fp-1" {
 		t.Errorf("stored fingerprint = %q, want fp-1", got)
+	}
+	var run domain.FaceRun
+	if err := db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		t.Fatalf("load face run: %v", err)
+	}
+	if run.SucceededAt.IsZero() {
+		t.Error("expected the run metadata to carry a non-zero success timestamp")
+	}
+}
+
+// TestUnrecordedFingerprintInvalidatesPreviouslyAnalysedGallery guards the
+// upgrade path: a gallery analysed before the face_runs metadata existed has no
+// stored fingerprint, so the first pass of the new core must treat those unknown
+// vectors as stale and re-analyse every image instead of recording the current
+// fingerprint over them.
+func TestUnrecordedFingerprintInvalidatesPreviouslyAnalysedGallery(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	image := seedImage(t, db, "person-a-1")
+	if err := db.Model(&domain.ImageFile{}).Where("id = ?", image.ID).
+		Update("faces_scan_version", facesScanVersion).Error; err != nil {
+		t.Fatalf("mark image scanned: %v", err)
+	}
+	face := seedFace(t, db, image.ID)
+	generated := seedPeople(t, db, "", []uint{face.ID})
+
+	client := fingerprintClient("fp-model-new")
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if totalImagesAnalyzed(client) != 1 {
+		t.Errorf("analysed images = %d, want 1 (unknown stored vectors must be re-analysed)",
+			totalImagesAnalyzed(client))
+	}
+	if got := storedFingerprint(t, db); got != "fp-model-new" {
+		t.Errorf("stored fingerprint = %q, want fp-model-new", got)
+	}
+	var run domain.FaceRun
+	if err := db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		t.Fatalf("load face run: %v", err)
+	}
+	if run.SucceededAt.IsZero() {
+		t.Error("expected the run metadata to carry a non-zero success timestamp")
+	}
+	var stale domain.Person
+	if err := db.First(&stale, generated.ID).Error; err == nil {
+		t.Errorf("generated person %d survived the invalidation", generated.ID)
 	}
 }
 

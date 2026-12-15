@@ -337,6 +337,11 @@ func (m *Manager) runPass(stopCh <-chan struct{}) {
 		m.progress = Progress{}
 		m.mu.Unlock()
 		if !pending && !reclusterAll {
+			// Nothing to analyse or cluster, but the configuration this empty
+			// gallery was last measured with still belongs in the run metadata.
+			if liveFingerprint != "" && m.storedConfigFingerprint() != liveFingerprint {
+				m.recordConfigFingerprint(liveFingerprint)
+			}
 			return
 		}
 		if reclusterAll {
@@ -467,18 +472,29 @@ func (m *Manager) storedConfigFingerprint() string {
 // re-analysed (its stored faces replaced), the generated people are rebuilt and
 // the generated exemplar references are cleared; manual people and manual face
 // assignments are preserved. A missing live fingerprint (old or unreachable
-// service) or a matching one invalidates nothing.
+// service) invalidates nothing, and neither does an unrecorded fingerprint on a
+// gallery that holds no analysed data yet. An unrecorded fingerprint over an
+// already analysed gallery IS a mismatch: the stored vectors predate the
+// fingerprint metadata and came from a configuration core cannot know, so they
+// must be re-embedded under the current one instead of being silently mixed.
 func (m *Manager) applyConfigInvalidation(liveFingerprint string) {
 	if liveFingerprint == "" {
 		return
 	}
 	stored := m.storedConfigFingerprint()
-	if stored == "" || stored == liveFingerprint {
+	if stored == liveFingerprint {
 		return
+	}
+	if stored == "" && !m.hasStoredAnalysis() {
+		return
+	}
+	previous := stored
+	if previous == "" {
+		previous = "unrecorded"
 	}
 	log.Printf(
 		"Face recognition: faces configuration changed (%s -> %s), invalidating the gallery",
-		stored, liveFingerprint,
+		previous, liveFingerprint,
 	)
 	// Reset the scan gate so every image is analysed again; the pass then
 	// rebuilds the people from the fresh vectors. GORM refuses a model-level
@@ -492,6 +508,32 @@ func (m *Manager) applyConfigInvalidation(liveFingerprint string) {
 	m.detachTooSmallFaces()
 }
 
+// hasStoredAnalysis reports whether the gallery already holds analysis output
+// from a previous pass: an image marked scanned or a stored face. Such a gallery
+// has vectors of an unknown configuration until the first fingerprint is
+// recorded, so an unrecorded fingerprint must invalidate it once. A fresh
+// gallery has nothing to invalidate and only records the fingerprint.
+func (m *Manager) hasStoredAnalysis() bool {
+	var scanned int64
+	if err := m.db.Model(&domain.ImageFile{}).
+		Where("faces_scan_version <> ?", "").
+		Count(&scanned).Error; err != nil {
+		m.setError(fmt.Sprintf("count analysed images: %v", err))
+		// A query failure must not skip the invalidation: leaving vectors of
+		// an unknown configuration in place is the worse failure.
+		return true
+	}
+	if scanned > 0 {
+		return true
+	}
+	var faces int64
+	if err := m.db.Model(&domain.Face{}).Count(&faces).Error; err != nil {
+		m.setError(fmt.Sprintf("count stored faces: %v", err))
+		return true
+	}
+	return faces > 0
+}
+
 // recordConfigFingerprint stores the fingerprint of a completed pass. An empty
 // fingerprint (unknown configuration) is never recorded: it would overwrite the
 // last known configuration with "unknown" and invalidate the gallery on the
@@ -500,17 +542,22 @@ func (m *Manager) recordConfigFingerprint(fingerprint string) {
 	if fingerprint == "" {
 		return
 	}
+	succeededAt := time.Now()
 	run := domain.FaceRun{ID: domain.FaceRunRowID, ConfigFingerprint: fingerprint}
 	result := m.db.Where("id = ?", domain.FaceRunRowID).First(&run)
 	if result.Error != nil {
-		run = domain.FaceRun{ID: domain.FaceRunRowID, ConfigFingerprint: fingerprint}
+		run = domain.FaceRun{
+			ID:                domain.FaceRunRowID,
+			ConfigFingerprint: fingerprint,
+			SucceededAt:       succeededAt,
+		}
 		if err := m.db.Create(&run).Error; err != nil {
 			m.setError(fmt.Sprintf("record face run: %v", err))
 		}
 		return
 	}
 	run.ConfigFingerprint = fingerprint
-	run.SucceededAt = time.Now()
+	run.SucceededAt = succeededAt
 	if err := m.db.Save(&run).Error; err != nil {
 		m.setError(fmt.Sprintf("record face run: %v", err))
 	}

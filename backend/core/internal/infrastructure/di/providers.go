@@ -183,8 +183,12 @@ func ProvideThumbnailProvider(tcConfig *thumbnail.Config) thumbnail.ThumbnailPro
 	return svc
 }
 
-// ProvideFaceThumbnailService creates the face thumbnail service.
-func ProvideFaceThumbnailService(tcConfig *thumbnail.Config) (*thumbnail.FaceThumbnailService, error) {
+// ProvideFaceThumbnailService creates the face thumbnail service. A failure to
+// initialize the face cache is logged and tolerated (returning a nil service)
+// rather than aborting startup: the photo thumbnail provider behaves the same,
+// and a face-thumbnail cache problem must never crash the whole core service.
+// Callers must nil-check the returned service before use.
+func ProvideFaceThumbnailService(tcConfig *thumbnail.Config) *thumbnail.FaceThumbnailService {
 	faceCfg := &thumbnail.FaceThumbnailConfig{
 		CacheDir: tcConfig.CacheDir,
 		MaxSize:  tcConfig.MaxSize,
@@ -194,12 +198,14 @@ func ProvideFaceThumbnailService(tcConfig *thumbnail.Config) (*thumbnail.FaceThu
 	}
 	svc, err := thumbnail.NewFaceThumbnailService(faceCfg)
 	if err != nil {
-		return nil, err
+		log.Printf("Failed to initialize face thumbnail cache: %v", err)
+		return nil
 	}
 	if err := svc.Start(); err != nil {
-		return nil, err
+		log.Printf("Failed to start face thumbnail cache: %v", err)
+		return nil
 	}
-	return svc, nil
+	return svc
 }
 
 // ProvideLLMFactory creates the LLM client factory.

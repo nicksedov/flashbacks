@@ -6,12 +6,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
 // FaceThumbnailConfig holds configuration for the face thumbnail service.
 type FaceThumbnailConfig struct {
-	CacheDir string // Base cache directory (will use <CacheDir>-faces)
+	CacheDir string // Photo cache root; the face cache lives in <CacheDir>/face-thumbs
 	MaxSize  int
 	Quality  int
 	Enabled  bool
@@ -56,8 +57,14 @@ func NewFaceThumbnailService(cfg *FaceThumbnailConfig) (*FaceThumbnailService, e
 		cfg.CacheDir = DefaultCacheDir()
 	}
 
-	// Derive the face cache directory as a sibling to the photo cache
-	faceCacheDir := cfg.CacheDir + "-faces"
+	// Derive the face cache directory as a subdirectory inside the photo cache
+	// root. The photo cache root is the only writable thumbnail mount in the
+	// production container (the core process runs as non-root and only
+	// /cache/thumbnails is mounted), so the face cache must live inside it
+	// rather than as an unwritable sibling. The nested directory keeps face
+	// crops separate from photo thumbnails without colliding with the photo
+	// storage's file-extension-based listing and stats.
+	faceCacheDir := filepath.Join(cfg.CacheDir, "face-thumbs")
 
 	storage, err := NewThumbnailCacheStorage(faceCacheDir)
 	if err != nil {
@@ -235,7 +242,7 @@ func (s *FaceThumbnailService) UpdateCachePath(newPath string) error {
 	defer s.mu.Unlock()
 
 	oldPath := s.cfg.CacheDir
-	faceCacheDir := newPath + "-faces"
+	faceCacheDir := filepath.Join(newPath, "face-thumbs")
 
 	// Same path: only refresh the statistics
 	if oldPath == newPath {
@@ -308,7 +315,8 @@ func (s *FaceThumbnailService) encodeToDataURL(data []byte) string {
 	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// DefaultFaceCacheDir returns the default face thumbnail cache directory.
+// DefaultFaceCacheDir returns the default face thumbnail cache directory,
+// nested inside the default photo cache root.
 func DefaultFaceCacheDir() string {
-	return DefaultCacheDir() + "-faces"
+	return filepath.Join(DefaultCacheDir(), "face-thumbs")
 }

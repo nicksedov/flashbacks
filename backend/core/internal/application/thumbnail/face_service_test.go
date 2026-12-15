@@ -213,7 +213,7 @@ func TestFaceThumbnailService_InvalidateAll(t *testing.T) {
 	}
 
 	// Verify the cache directory was cleared
-	faceCacheDir := dir + "-faces"
+	faceCacheDir := filepath.Join(dir, "face-thumbs")
 	if _, err := os.Stat(faceCacheDir); !os.IsNotExist(err) {
 		// Directory might still exist but should be empty
 		t.Logf("face cache directory still exists (may be empty): %v", err)

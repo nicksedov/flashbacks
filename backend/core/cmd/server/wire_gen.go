@@ -43,10 +43,7 @@ func InitializeApp() (*App, error) {
 	manager := di.ProvideFaceRecognitionManager(db, facesClient, neighbourSource, indexMaintainer, personReferenceRepository, appConfig)
 	llmCatalogRepository := di.ProvideLlmCatalogRepo(db)
 	service := di.ProvideLlmCatalogService(llmCatalogRepository, appConfig)
-	faceThumbnailService, err := di.ProvideFaceThumbnailService(config)
-	if err != nil {
-		return nil, err
-	}
+	faceThumbnailService := di.ProvideFaceThumbnailService(config)
 	thumbnailBatch := di.ProvideThumbnailBatch(thumbnailProvider)
 	clusterStorage := di.ProvideClusterStorage()
 	galleryAccess := di.ProvideGalleryAccess(db)

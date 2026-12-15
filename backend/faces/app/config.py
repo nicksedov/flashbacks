@@ -63,11 +63,12 @@ TINY_FACE_PX = 24
 #: with EXIF orientation 5-8 the box width is the face's upright height.
 MIN_CLUSTERABLE_FACE_PX = 48
 
-#: Padded crop (a multiple of the face box) and target face width used when
-#: re-embedding a small face. Two box widths of context keeps the detector from
-#: clipping the chin and forehead the recognizer aligns on.
+#: Padded crop (a multiple of the face box) used when re-embedding a small
+#: face. Two box widths of context keeps the detector from clipping the chin
+#: and forehead the recognizer aligns on. The upscaled crop targets
+#: ``SMALL_FACE_WIDTH`` px face width — the same boundary that makes the face
+#: "small" in the first place, so refinement always lands just above it.
 UPSCALE_PADDING = 2.0
-UPSCALE_TARGET_WIDTH = 160
 
 #: How much the face detected in the upscaled crop must overlap the expected
 #: position of the original detection. A dense group photo puts other faces

@@ -46,7 +46,6 @@ from app.config import (
     SMALL_FACE_WIDTH,
     UPSCALE_MIN_IOU,
     UPSCALE_PADDING,
-    UPSCALE_TARGET_WIDTH,
     FaceSettings,
     ProviderSelection,
     available_providers,
@@ -678,7 +677,7 @@ class FaceEngine:
 
         The crop keeps ``UPSCALE_PADDING`` box widths of context — a tight crop
         starves the detector — and is upscaled so the face is about
-        ``UPSCALE_TARGET_WIDTH`` pixels wide before detection runs on it. The
+        ``SMALL_FACE_WIDTH`` pixels wide before detection runs on it. The
         detection in that crop must overlap the expected position
         (``UPSCALE_MIN_IOU``) or the frame embedding is kept. Returns the crop
         and the matched detection, or ``None`` when the crop yields no face.
@@ -695,7 +694,7 @@ class FaceEngine:
             return None
 
         crop = Image.fromarray(img[top:bottom, left:right])
-        scale = UPSCALE_TARGET_WIDTH / max(1.0, width)
+        scale = SMALL_FACE_WIDTH / max(1.0, width)
         crop = crop.resize(
             (max(1, int(crop.width * scale)), max(1, int(crop.height * scale))),
             Image.LANCZOS,

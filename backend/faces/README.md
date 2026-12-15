@@ -15,9 +15,9 @@ Runs the Flashbacks face recognition ML pipeline over HTTP:
   `RECOGNITION_MARGIN` (0.05). Only a portrait (the sole face of its photo,
   flagged by `soloFaces`) may anchor a new person; group-shot faces can only
   join a person that already exists.
-- **Small faces** — a face narrower than `SMALL_FACE_WIDTH` (64 px) is embedded
-  again from a padded crop upscaled so the face is about
-  `UPSCALE_TARGET_WIDTH` (160 px) wide. Measured on the G7 group photo: a 21 px
+- **Small faces** — a face narrower than `SMALL_FACE_WIDTH` (96 px) is embedded
+  again from a padded crop upscaled so the face is about `SMALL_FACE_WIDTH`
+  (96 px) wide. Measured on the G7 group photo: a 21 px
   wide face scores 0.22 against its portrait from the full frame and 0.29 from
   the upscaled crop, while the highest cosine between two different people in
   the calibration set is 0.15.

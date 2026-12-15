@@ -225,28 +225,25 @@ recognition compute without contributing reliable identity signals.
 The floor is reported in `GET /faces/health` as `tinyFacePx` so an operator can
 verify the filtering policy.
 
-Faces **above** 23 px but narrower than `SMALL_FACE_WIDTH` (64 px) are
-re-embedded from an upscaled padded crop to give the detector more real pixels.
-The first pass keeps `UPSCALE_PADDING = 2.0` box widths of context and upscales
-to `UPSCALE_TARGET_WIDTH = 160` px. When that pass finds no face overlapping the
-original detection (IoU < `UPSCALE_MIN_IOU = 0.5`), a more aggressive fallback
-pass runs with `UPSCALE_FALLBACK_PADDING = 3.0` and
-`UPSCALE_FALLBACK_TARGET_WIDTH = 240` — a wider crop and stronger zoom that
-gives small faces a better chance to be detected and correctly embedded.
+Faces **above** `TINY_FACE_PX = 24` px but narrower than `SMALL_FACE_WIDTH`
+(96 px) are re-embedded from an upscaled padded crop to give the detector more
+real pixels. The refinement keeps `UPSCALE_PADDING = 2.0` box widths of context
+and upscales to `SMALL_FACE_WIDTH = 96` px face width. When the pass finds no
+face overlapping the original detection (IoU < `UPSCALE_MIN_IOU = 0.5`), the
+frame embedding is kept.
 
-Both passes must still satisfy the IoU guard to prevent merging different
-people in dense group photos. The fallback adds one extra detector call per
-small face that fails the first pass, at the cost of a larger crop and more
-computation, but recovers faces that would otherwise keep their weak frame-level
-embedding.
+The IoU guard prevents merging different people in dense group photos. The
+single upscale pass adds one extra detector call per small face, at the cost of
+a larger crop and more computation, but recovers faces that would otherwise
+keep their weak frame-level embedding.
 
 The three size floors work together:
 
 | Floor | Value | Effect |
 |---|---|---|
 | `TINY_FACE_PX` | 24 px | Excluded from analyze entirely — never returned to core |
-| `MIN_CLUSTERABLE_FACE_PX` | 32 px | Returned but never clustered — stays unassigned |
-| `SMALL_FACE_WIDTH` | 64 px | Clustered but may not found a person, never an exemplar |
+| `MIN_CLUSTERABLE_FACE_PX` | 48 px | Returned but never clustered — stays unassigned |
+| `SMALL_FACE_WIDTH` | 96 px | Clustered but may not found a person, never an exemplar |
 
 Cost of the floor when it was applied to the same gallery: 1 747 automatically
 assigned faces were detached, 24 of 1 727 people lost every face (none of them

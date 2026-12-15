@@ -99,6 +99,32 @@ def test_undecodable_image_isolated() -> None:
     assert results[2]["error"] is None and len(results[2]["faces"]) == 1
 
 
+class FailingEngine(BatchEngine):
+    """Fake engine whose model/engine layer is unavailable."""
+
+    def analyze(self, image_b64: str) -> list[dict]:
+        raise RuntimeError(
+            "Failed downloading url https://github.com/deepinsight/insightface/"
+            "releases/download/model-zoo/antelopev2.zip"
+        )
+
+
+def test_engine_failure_aborts_the_batch() -> None:
+    """Model/session failures are request-level, not per-image.
+
+    The caller must receive a failed request so it retries the batch, instead
+    of one error entry per image that marks every photo permanently scanned.
+    """
+    images = [_image((10, 0, 0)), _image((0, 10, 0))]
+
+    response = _client(FailingEngine()).post(
+        "/faces/analyze-batch", json={"images": images}
+    )
+
+    assert response.status_code == 500
+    assert "Failed downloading url" in response.json()["detail"]
+
+
 def test_batch_over_the_cap_is_rejected() -> None:
     images = [_image((10, 0, 0)) for _ in range(3)]
 

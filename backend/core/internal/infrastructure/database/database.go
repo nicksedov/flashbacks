@@ -79,6 +79,7 @@ func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 		&domain.PersonReference{},
 		&domain.Face{},
 		&domain.FaceEmbedding{},
+		&domain.FaceRun{},
 	); err != nil {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}

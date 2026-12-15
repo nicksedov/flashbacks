@@ -42,7 +42,7 @@ Runs the Flashbacks face recognition ML pipeline over HTTP:
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/faces/health` | Health probe: `status`, `activeProvider`, `requestedProviders`, the session `devices` and the calibrated `thresholds`. |
+| GET | `/faces/health` | Health probe: `status`, `configFingerprint`, `activeProvider`, `requestedProviders`, the session `devices` and the calibrated `thresholds`. |
 | POST | `/faces/analyze` | `{"image": "<base64>"}` → `{"faces": [{x,y,width,height,confidence,embedding}]}` |
 | POST | `/faces/analyze-batch` | `{"images": ["<base64>", ...]}` → `{"results": [{"faces": [...]} \| {"error": "..."}]}`, one entry per image in request order. |
 | POST | `/faces/detect` | `{"image": "<base64>"}` → `{"boxes": [{x,y,width,height,confidence}]}` |
@@ -54,7 +54,12 @@ Runs the Flashbacks face recognition ML pipeline over HTTP:
 health probe and still answers "is the GPU path live?". `activeProvider` is the
 short name (`cpu`, `cuda`, `tensorrt`) of the provider the model session actually
 uses, and `thresholds` reports the calibrated similarities so callers do not
-have to keep their own copies.
+have to keep their own copies. `configFingerprint` is the SHA-256 of the
+embedding-affecting settings (model pack, preprocessing variant, clusterable-face
+floor, quality gate); the recognition job compares it across passes and
+invalidates every stored embedding when it changes. Throughput knobs (batch size,
+GPU ids, providers) are deliberately excluded so scaling the GPU never forces a
+re-embedding.
 
 ## Clustering
 
@@ -365,6 +370,7 @@ the shipped clustering floor — the recorded two-tier procedure is in
 |---|---|---|
 | `FACES_PORT` | `5173` | HTTP listen port. |
 | `FACES_PROVIDERS` | `cpu` | Ordered ONNX Runtime providers (shorthands or full names); unavailable ones degrade to CPU with a warning. |
+| `FACES_MODEL_NAME` | `buffalo_l` | InsightFace model pack loaded by the engine (`buffalo_l`, `antelopev2`, `buffalo_m`, `buffalo_s`, ... — must match a pack in the InsightFace model zoo). Switching packs changes every embedding, so the recognition job re-embeds the whole gallery via the health `configFingerprint`. |
 | `FACES_GPU_IDS` | empty (`FACES_GPU_ID`) | Comma-separated CUDA devices that each get their own model session and request slot, e.g. `0,1`. |
 | `FACES_GPU_ID` | `0` | Single CUDA device id used when `FACES_GPU_IDS` is unset. |
 | `FACES_MAX_BATCH` | `16` | Maximum images one `/faces/analyze-batch` request may carry (larger requests are rejected with `422`). |

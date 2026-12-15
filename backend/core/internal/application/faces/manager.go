@@ -314,6 +314,12 @@ func (m *Manager) scheduleLoop() {
 // GPU keeps several requests in flight. Results are persisted on this goroutine,
 // which keeps the database writes ordered.
 func (m *Manager) runPass(stopCh <-chan struct{}) {
+	// A faces-service configuration change invalidates the stored vectors:
+	// compare the live fingerprint with the one of the last successful pass
+	// before the scan gate decides what is "already analysed".
+	liveFingerprint := m.liveConfigFingerprint()
+	m.applyConfigInvalidation(liveFingerprint)
+
 	var total int64
 	m.db.Model(&domain.ImageFile{}).
 		Where("faces_scan_version <> ?", facesScanVersion).
@@ -331,6 +337,11 @@ func (m *Manager) runPass(stopCh <-chan struct{}) {
 		m.progress = Progress{}
 		m.mu.Unlock()
 		if !pending && !reclusterAll {
+			// Nothing to analyse or cluster, but the configuration this empty
+			// gallery was last measured with still belongs in the run metadata.
+			if liveFingerprint != "" && m.storedConfigFingerprint() != liveFingerprint {
+				m.recordConfigFingerprint(liveFingerprint)
+			}
 			return
 		}
 		if reclusterAll {
@@ -381,18 +392,30 @@ func (m *Manager) runPass(stopCh <-chan struct{}) {
 		close(outcomes)
 	}()
 
+	// A batch failure recorded during this pass means the pass did not
+	// succeed: the fingerprint of the last successful pass stays untouched
+	// so the next pass retries the invalidation.
+	passFailed := false
 	for outcome := range outcomes {
 		if ctx.Err() != nil {
 			// Drained after a stop: the pass is being abandoned.
 			continue
+		}
+		if outcome.err != nil {
+			passFailed = true
 		}
 		m.applyBatch(outcome)
 	}
 
 	select {
 	case <-stopCh:
+		// The pass was abandoned mid-way: it did not succeed, so the
+		// fingerprint of the last successful pass stays untouched.
 		return
 	default:
+	}
+	if passFailed {
+		return
 	}
 
 	// The new faces are stored, so the neighbour index can be (re)built before
@@ -414,6 +437,130 @@ func (m *Manager) runPass(stopCh <-chan struct{}) {
 	// Detaching small faces can leave a person without a single face, and such a
 	// person is not a person any more.
 	m.deleteEmptyPeople()
+	// The pass completed: record the configuration that produced these vectors
+	// so a later change of that configuration is detected as an invalidation.
+	m.recordConfigFingerprint(liveFingerprint)
+}
+
+// liveConfigFingerprint returns the configuration fingerprint the faces service
+// reports right now, or "" when the service is unreachable or predates the
+// fingerprint contract. An empty result never invalidates anything: it means
+// core cannot know the configuration, not that it changed.
+func (m *Manager) liveConfigFingerprint() string {
+	ctx, cancel := context.WithTimeout(context.Background(), m.analyzeTimeout)
+	defer cancel()
+	health, err := m.client.Health(ctx)
+	if err != nil {
+		m.setError(fmt.Sprintf("read faces health: %v", err))
+		return ""
+	}
+	return health.ConfigFingerprint
+}
+
+// storedConfigFingerprint returns the fingerprint recorded by the last
+// successful pass ("" before the first one).
+func (m *Manager) storedConfigFingerprint() string {
+	var run domain.FaceRun
+	if err := m.db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		return ""
+	}
+	return run.ConfigFingerprint
+}
+
+// applyConfigInvalidation wipes the gallery's stored state when the faces
+// service configuration changed since the last successful pass. Every image is
+// re-analysed (its stored faces replaced), the generated people are rebuilt and
+// the generated exemplar references are cleared; manual people and manual face
+// assignments are preserved. A missing live fingerprint (old or unreachable
+// service) invalidates nothing, and neither does an unrecorded fingerprint on a
+// gallery that holds no analysed data yet. An unrecorded fingerprint over an
+// already analysed gallery IS a mismatch: the stored vectors predate the
+// fingerprint metadata and came from a configuration core cannot know, so they
+// must be re-embedded under the current one instead of being silently mixed.
+func (m *Manager) applyConfigInvalidation(liveFingerprint string) {
+	if liveFingerprint == "" {
+		return
+	}
+	stored := m.storedConfigFingerprint()
+	if stored == liveFingerprint {
+		return
+	}
+	if stored == "" && !m.hasStoredAnalysis() {
+		return
+	}
+	previous := stored
+	if previous == "" {
+		previous = "unrecorded"
+	}
+	log.Printf(
+		"Face recognition: faces configuration changed (%s -> %s), invalidating the gallery",
+		previous, liveFingerprint,
+	)
+	// Reset the scan gate so every image is analysed again; the pass then
+	// rebuilds the people from the fresh vectors. GORM refuses a model-level
+	// Update without a WHERE, so the primary key is spelled out.
+	if err := m.db.Model(&domain.ImageFile{}).
+		Where("id > 0").
+		Update("faces_scan_version", "").Error; err != nil {
+		m.setError(fmt.Sprintf("reset faces scan version: %v", err))
+	}
+	m.resetGeneratedPeople()
+	m.detachTooSmallFaces()
+}
+
+// hasStoredAnalysis reports whether the gallery already holds analysis output
+// from a previous pass: an image marked scanned or a stored face. Such a gallery
+// has vectors of an unknown configuration until the first fingerprint is
+// recorded, so an unrecorded fingerprint must invalidate it once. A fresh
+// gallery has nothing to invalidate and only records the fingerprint.
+func (m *Manager) hasStoredAnalysis() bool {
+	var scanned int64
+	if err := m.db.Model(&domain.ImageFile{}).
+		Where("faces_scan_version <> ?", "").
+		Count(&scanned).Error; err != nil {
+		m.setError(fmt.Sprintf("count analysed images: %v", err))
+		// A query failure must not skip the invalidation: leaving vectors of
+		// an unknown configuration in place is the worse failure.
+		return true
+	}
+	if scanned > 0 {
+		return true
+	}
+	var faces int64
+	if err := m.db.Model(&domain.Face{}).Count(&faces).Error; err != nil {
+		m.setError(fmt.Sprintf("count stored faces: %v", err))
+		return true
+	}
+	return faces > 0
+}
+
+// recordConfigFingerprint stores the fingerprint of a completed pass. An empty
+// fingerprint (unknown configuration) is never recorded: it would overwrite the
+// last known configuration with "unknown" and invalidate the gallery on the
+// next pass.
+func (m *Manager) recordConfigFingerprint(fingerprint string) {
+	if fingerprint == "" {
+		return
+	}
+	succeededAt := time.Now()
+	run := domain.FaceRun{ID: domain.FaceRunRowID, ConfigFingerprint: fingerprint}
+	result := m.db.Where("id = ?", domain.FaceRunRowID).First(&run)
+	if result.Error != nil {
+		run = domain.FaceRun{
+			ID:                domain.FaceRunRowID,
+			ConfigFingerprint: fingerprint,
+			SucceededAt:       succeededAt,
+		}
+		if err := m.db.Create(&run).Error; err != nil {
+			m.setError(fmt.Sprintf("record face run: %v", err))
+		}
+		return
+	}
+	run.ConfigFingerprint = fingerprint
+	run.SucceededAt = succeededAt
+	if err := m.db.Save(&run).Error; err != nil {
+		m.setError(fmt.Sprintf("record face run: %v", err))
+	}
 }
 
 // collectBatches reads unprocessed images from the cursor and queues full

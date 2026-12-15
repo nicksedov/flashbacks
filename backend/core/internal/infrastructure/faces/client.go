@@ -65,6 +65,11 @@ type Health struct {
 	ActiveProvider     string     `json:"activeProvider"`
 	RequestedProviders []string   `json:"requestedProviders"`
 	Thresholds         Thresholds `json:"thresholds"`
+	// ConfigFingerprint identifies the embedding-affecting faces-service
+	// configuration (model pack, preprocessing variant, size floors, quality
+	// gate). Empty on services older than the fingerprint contract: core then
+	// keeps its stored fingerprint and never invalidates on its account.
+	ConfigFingerprint string `json:"configFingerprint"`
 }
 
 // FaceLink is one candidate-similarity edge between two detected faces.

@@ -10,6 +10,31 @@ import (
 // FaceEmbeddingModel identifies the ArcFace model that produced an embedding.
 const FaceEmbeddingModel = "arcface_w600k_r50"
 
+// FaceRun stores the metadata of the last successful face recognition pass. Its
+// single row records the configuration fingerprint of the faces service that
+// produced the stored embeddings, so the job can detect a configuration change
+// (model pack, preprocessing variant, size floors, quality gate) and invalidate
+// the gallery automatically instead of mixing vectors of two configurations.
+//
+// The row is addressed by a fixed ID (FaceRunRowID); core never keeps a history
+// of passes — only "the last successful one" is meaningful.
+type FaceRun struct {
+	ID uint `gorm:"primaryKey"`
+	// ConfigFingerprint is the faces-service config fingerprint of the pass
+	// that last succeeded. Empty before the first successful pass.
+	ConfigFingerprint string `gorm:"size:64;not null;default:''"`
+	// SucceededAt is when that pass completed. Zero before the first success.
+	SucceededAt time.Time `json:"succeededAt"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// FaceRunRowID is the fixed primary key of the single FaceRun row.
+const FaceRunRowID = 1
+
+// TableName overrides the default GORM table name.
+func (FaceRun) TableName() string { return "face_runs" }
+
 // Face clustering strategies selected by FACES_CLUSTER_MODE.
 const (
 	// FacesClusterModeAuto asks the vector store for candidates when it can

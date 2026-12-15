@@ -198,6 +198,14 @@ components:
             means quality scores never change labels; `on` means a face below
             the quality floor may join a person but cannot found one, anchor a
             leftover or support a merge.
+        configFingerprint:
+          type: string
+          description: |
+            SHA-256 fingerprint of the embedding-affecting faces-service
+            configuration (model pack, preprocessing variant, clusterable-face
+            floor, quality gate). The recognition job compares it across passes
+            and invalidates all stored embeddings when it changes; throughput
+            knobs (batch size, GPU ids, providers) are deliberately excluded.
         activeProvider:
           type: string
           description: |

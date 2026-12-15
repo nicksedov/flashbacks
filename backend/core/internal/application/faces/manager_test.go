@@ -1213,3 +1213,216 @@ func TestReconcileSkipsWithoutThresholds(t *testing.T) {
 		}
 	}
 }
+
+// fingerprintClient builds a fake client whose health reports the given config
+// fingerprint on every call.
+func fingerprintClient(fingerprint string) *fakeFacesClient {
+	client := newFakeFacesClient()
+	healthy := client.HealthFunc
+	client.HealthFunc = func(ctx context.Context) (facesclient.Health, error) {
+		health, err := healthy(ctx)
+		if err != nil {
+			return health, err
+		}
+		health.ConfigFingerprint = fingerprint
+		return health, nil
+	}
+	return client
+}
+
+// seedFaceRun stores the run-metadata row of a previous successful pass.
+func seedFaceRun(t *testing.T, db *gorm.DB, fingerprint string) {
+	t.Helper()
+	run := domain.FaceRun{ID: domain.FaceRunRowID, ConfigFingerprint: fingerprint}
+	if err := db.Create(&run).Error; err != nil {
+		t.Fatalf("create face run: %v", err)
+	}
+}
+
+func storedFingerprint(t *testing.T, db *gorm.DB) string {
+	t.Helper()
+	var run domain.FaceRun
+	if err := db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		return ""
+	}
+	return run.ConfigFingerprint
+}
+
+// TestConfigFingerprintRecordedAfterSuccess guards that a completed pass stores
+// the fingerprint of the configuration that produced the vectors together with
+// the time of that success.
+func TestConfigFingerprintRecordedAfterSuccess(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	seedImage(t, db, "person-a-1")
+	m := NewManager(db, fingerprintClient("fp-1"))
+	m.runPass(nil)
+
+	if got := storedFingerprint(t, db); got != "fp-1" {
+		t.Errorf("stored fingerprint = %q, want fp-1", got)
+	}
+	var run domain.FaceRun
+	if err := db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		t.Fatalf("load face run: %v", err)
+	}
+	if run.SucceededAt.IsZero() {
+		t.Error("expected the run metadata to carry a non-zero success timestamp")
+	}
+}
+
+// TestUnrecordedFingerprintInvalidatesPreviouslyAnalysedGallery guards the
+// upgrade path: a gallery analysed before the face_runs metadata existed has no
+// stored fingerprint, so the first pass of the new core must treat those unknown
+// vectors as stale and re-analyse every image instead of recording the current
+// fingerprint over them.
+func TestUnrecordedFingerprintInvalidatesPreviouslyAnalysedGallery(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	image := seedImage(t, db, "person-a-1")
+	if err := db.Model(&domain.ImageFile{}).Where("id = ?", image.ID).
+		Update("faces_scan_version", facesScanVersion).Error; err != nil {
+		t.Fatalf("mark image scanned: %v", err)
+	}
+	face := seedFace(t, db, image.ID)
+	generated := seedPeople(t, db, "", []uint{face.ID})
+
+	client := fingerprintClient("fp-model-new")
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if totalImagesAnalyzed(client) != 1 {
+		t.Errorf("analysed images = %d, want 1 (unknown stored vectors must be re-analysed)",
+			totalImagesAnalyzed(client))
+	}
+	if got := storedFingerprint(t, db); got != "fp-model-new" {
+		t.Errorf("stored fingerprint = %q, want fp-model-new", got)
+	}
+	var run domain.FaceRun
+	if err := db.Where("id = ?", domain.FaceRunRowID).First(&run).Error; err != nil {
+		t.Fatalf("load face run: %v", err)
+	}
+	if run.SucceededAt.IsZero() {
+		t.Error("expected the run metadata to carry a non-zero success timestamp")
+	}
+	var stale domain.Person
+	if err := db.First(&stale, generated.ID).Error; err == nil {
+		t.Errorf("generated person %d survived the invalidation", generated.ID)
+	}
+}
+
+// TestChangedFingerprintInvalidatesGallery guards the core invalidation
+// scenario: a changed fingerprint re-analyses every image and rebuilds the
+// generated people instead of skipping the already-analysed photos.
+func TestChangedFingerprintInvalidatesGallery(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	image := seedImage(t, db, "person-a-1")
+	if err := db.Model(&domain.ImageFile{}).Where("id = ?", image.ID).
+		Update("faces_scan_version", facesScanVersion).Error; err != nil {
+		t.Fatalf("mark image scanned: %v", err)
+	}
+	seedFace(t, db, image.ID)
+	seedFaceRun(t, db, "fp-old")
+
+	client := fingerprintClient("fp-new")
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if client.AnalyzeBatchCallCount+client.AnalyzeCallCount == 0 &&
+		totalImagesAnalyzed(client) == 0 {
+		t.Fatal("expected the changed fingerprint to re-analyse the scanned image")
+	}
+	if got := storedFingerprint(t, db); got != "fp-new" {
+		t.Errorf("stored fingerprint = %q, want fp-new", got)
+	}
+}
+
+// TestSameFingerprintKeepsIncrementalBehaviour guards that a matching
+// fingerprint skips the already-analysed photos and keeps the people.
+func TestSameFingerprintKeepsIncrementalBehaviour(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	image := seedImage(t, db, "person-a-1")
+	if err := db.Model(&domain.ImageFile{}).Where("id = ?", image.ID).
+		Update("faces_scan_version", facesScanVersion).Error; err != nil {
+		t.Fatalf("mark image scanned: %v", err)
+	}
+	seedFace(t, db, image.ID)
+	person := domain.Person{ClusterVersion: personClusterVersion}
+	if err := db.Create(&person).Error; err != nil {
+		t.Fatalf("create person: %v", err)
+	}
+	seedFaceRun(t, db, "fp-same")
+
+	client := fingerprintClient("fp-same")
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if totalImagesAnalyzed(client) != 0 {
+		t.Errorf("analysed %d images, want 0 for an unchanged fingerprint",
+			totalImagesAnalyzed(client))
+	}
+	var people int64
+	db.Model(&domain.Person{}).Count(&people)
+	if people != 1 {
+		t.Errorf("person count = %d, want the stored person kept", people)
+	}
+}
+
+// TestMissingFingerprintNeverInvalidates guards the fail-safe: a service that
+// does not report a fingerprint invalidates nothing and keeps the stored one.
+func TestMissingFingerprintNeverInvalidates(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	image := seedImage(t, db, "person-a-1")
+	if err := db.Model(&domain.ImageFile{}).Where("id = ?", image.ID).
+		Update("faces_scan_version", facesScanVersion).Error; err != nil {
+		t.Fatalf("mark image scanned: %v", err)
+	}
+	seedFace(t, db, image.ID)
+	seedFaceRun(t, db, "fp-stored")
+
+	client := newFakeFacesClient() // health reports no fingerprint
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if totalImagesAnalyzed(client) != 0 {
+		t.Errorf("analysed %d images, want 0 when the fingerprint is missing",
+			totalImagesAnalyzed(client))
+	}
+	if got := storedFingerprint(t, db); got != "fp-stored" {
+		t.Errorf("stored fingerprint = %q, want fp-stored untouched", got)
+	}
+}
+
+// TestFailedPassKeepsOldFingerprint guards that a pass which fails before
+// completing does not record the new fingerprint, so the next pass invalidates
+// again instead of treating the new configuration as already applied.
+func TestFailedPassKeepsOldFingerprint(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	seedImage(t, db, "person-a-1")
+	seedFaceRun(t, db, "fp-old")
+
+	client := fingerprintClient("fp-new")
+	// Fail every analysis path the pass can take, so no batch is stored and
+	// the pass cannot complete.
+	client.AnalyzeFunc = func(context.Context, []byte) ([]facesclient.AnalyzedFace, error) {
+		return nil, fmt.Errorf("faces service unavailable")
+	}
+	client.AnalyzeBatchFunc = func(context.Context, [][]byte) ([]facesclient.BatchResult, error) {
+		return nil, fmt.Errorf("faces service unavailable")
+	}
+	m := NewManager(db, client)
+	m.runPass(nil)
+
+	if got := storedFingerprint(t, db); got != "fp-old" {
+		t.Errorf("stored fingerprint = %q, want fp-old kept after a failed pass", got)
+	}
+}

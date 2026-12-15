@@ -24,6 +24,7 @@ from app.config import (
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
+    config_fingerprint,
     preprocessing_version,
 )
 
@@ -154,17 +155,18 @@ def _settings(request: Request):
 
 
 def _analyze_entry(engine: Any, image_b64: str) -> BatchEntry:
-    """Analyse one image of a batch, containing any failure to its own entry.
+    """Analyse one image of a batch, isolating only image-level failures.
 
-    One unreadable photo must not abort the scan batch, so a decode or model
-    failure becomes an ``error`` entry instead of a failed request.
+    One unreadable photo must not abort the scan batch, so a decode failure
+    (``ValueError`` from ``decode_image``) becomes this entry's ``error``.
+    Engine/infrastructure failures (model download, provider or session errors)
+    are not image-level: letting them propagate to a 500 keeps the whole batch
+    retryable instead of marking every image permanently unanalysable.
     """
     try:
         return BatchEntry(faces=[AnalyzedFace(**face) for face in engine.analyze(image_b64)])
     except ValueError as exc:
         return BatchEntry(error=str(exc))
-    except Exception as exc:  # noqa: BLE001 - isolate one image from the batch
-        return BatchEntry(error=f"analysis failed: {exc}")
 
 
 @router.get("/faces/health")
@@ -186,6 +188,10 @@ def health(request: Request) -> dict[str, Any]:
         "preprocess": preprocess,
         "preprocessingVersion": preprocessing_version(preprocess),
         "qualityGate": getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT),
+        # Deterministic fingerprint of the embedding-affecting configuration:
+        # the recognition job compares it across passes and invalidates the
+        # gallery automatically when it changes.
+        "configFingerprint": config_fingerprint(settings),
         # The faces service owns every calibrated similarity threshold, so the
         # caller reads them from here instead of configuring its own copies.
         "thresholds": {
@@ -237,6 +243,8 @@ def analyze_batch(req: AnalyzeBatchRequest, request: Request) -> AnalyzeBatchRes
     The response carries exactly one entry per submitted image, in request
     order, so the caller never needs an id map. Requests larger than
     ``FACES_MAX_BATCH`` are rejected with ``422`` before any model work.
+    A decode failure of one image stays contained to its entry; a model or
+    engine failure fails the whole request so the caller retries the batch.
     """
     settings = _settings(request)
     if len(req.images) > settings.max_batch:
@@ -250,7 +258,10 @@ def analyze_batch(req: AnalyzeBatchRequest, request: Request) -> AnalyzeBatchRes
 
     engine = _engine(request)
     with request.app.state.batch_semaphore:
-        results = [_analyze_entry(engine, image_b64) for image_b64 in req.images]
+        try:
+            results = [_analyze_entry(engine, image_b64) for image_b64 in req.images]
+        except Exception as exc:  # noqa: BLE001 - engine failure aborts the batch
+            raise HTTPException(status_code=500, detail=f"analysis failed: {exc}") from exc
     return AnalyzeBatchResponse(results=results)
 
 

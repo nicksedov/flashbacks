@@ -37,7 +37,11 @@ def create_app(
     resolved_settings = settings or getattr(engine, "settings", None) or FaceSettings.from_env()
     app = FastAPI(title="Flashbacks faces", version="0.1.0", lifespan=lifespan)
     app.state.settings = resolved_settings
-    engine_obj = engine if engine is not None else FaceEngine(settings=resolved_settings)
+    engine_obj = (
+        engine
+        if engine is not None
+        else FaceEngine(name=resolved_settings.model_name, settings=resolved_settings)
+    )
     app.state.engine = engine_obj
     # One slot per model session: a multi-GPU pool admits one batch per device,
     # so concurrent requests land on different cards instead of queueing.

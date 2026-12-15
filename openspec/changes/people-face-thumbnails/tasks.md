@@ -19,12 +19,12 @@
 
 ## 4. Webapp People grid
 
-- [ ] 4.1 Add `fetchFaceThumbnail(faceId)` to `webapp/src/api/endpoints.ts` and add `coverFaceId` to the webapp `PersonDTO` type; verify with `cd webapp && npm run lint && npx tsc -b`
-- [ ] 4.2 Add `PersonCoverThumbnail` that lazily loads the face thumbnail when `coverFaceId` exists and falls back to the full-photo `LazyThumbnail` on a failed request, use it in the `PeopleTab` grid tile, and add Vitest tests for the face request and fallback; verify with `cd webapp && npm test -- --run PersonCoverThumbnail PeopleTab && npm run lint && npx tsc -b`
+- [x] 4.1 Add `fetchFaceThumbnail(faceId)` to `webapp/src/api/endpoints.ts` and add `coverFaceId` to the webapp `PersonDTO` type; verify with `cd webapp && npm run lint && npx tsc -b`
+- [x] 4.2 Add `PersonCoverThumbnail` that lazily loads the face thumbnail when `coverFaceId` exists and falls back to the full-photo `LazyThumbnail` on a failed request, use it in the `PeopleTab` grid tile, and add Vitest tests for the face request and fallback; verify with `cd webapp && npm test -- --run PersonCoverThumbnail PeopleTab && npm run lint && npx tsc -b`
 
 ## 5. Integration verification
 
-- [ ] 5.1 Run the full core test suite and the webapp checks to confirm no regressions: `cd backend/core && go test ./... -count=1` and `cd webapp && npm run lint && npx tsc -b && npm test -- --run`
+- [x] 5.1 Run the full core test suite and the webapp checks to confirm no regressions: `cd backend/core && go test ./... -count=1` and `cd webapp && npm run lint && npx tsc -b && npm test -- --run`
 
 ## Workflow follow-up
 

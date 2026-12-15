@@ -29,16 +29,17 @@ type FaceThumbnailService struct {
 
 // FaceCacheKey represents the cache key material for a face thumbnail.
 type FaceCacheKey struct {
-	FaceID     uint
-	ImagePath  string
-	ImageMtime int64
-	BoxX       float32
-	BoxY       float32
-	BoxW       float32
-	BoxH       float32
-	Padding    float64
-	MaxSize    int
-	Format     string
+	FaceID      uint
+	ImagePath   string
+	ImageMtime  int64
+	BoxX        float32
+	BoxY        float32
+	BoxW        float32
+	BoxH        float32
+	Orientation int
+	Padding     float64
+	MaxSize     int
+	Format      string
 }
 
 // NewFaceThumbnailService creates a new face thumbnail service.
@@ -143,16 +144,17 @@ func (s *FaceThumbnailService) GetOrGenerateFaceThumbnail(faceID uint, imagePath
 
 	// Build cache key
 	cacheKey := FaceCacheKey{
-		FaceID:     faceID,
-		ImagePath:  imagePath,
-		ImageMtime: mtime,
-		BoxX:       boxX,
-		BoxY:       boxY,
-		BoxW:       boxW,
-		BoxH:       boxH,
-		Padding:    FaceCropPadding,
-		MaxSize:    s.cfg.MaxSize,
-		Format:     s.cfg.Format,
+		FaceID:      faceID,
+		ImagePath:   imagePath,
+		ImageMtime:  mtime,
+		BoxX:        boxX,
+		BoxY:        boxY,
+		BoxW:        boxW,
+		BoxH:        boxH,
+		Orientation: orientation,
+		Padding:     FaceCropPadding,
+		MaxSize:     s.cfg.MaxSize,
+		Format:      s.cfg.Format,
 	}
 
 	// Fast path: check cache under read lock
@@ -305,6 +307,7 @@ func (s *FaceThumbnailService) generateCacheKeyPath(key FaceCacheKey) string {
 	fmt.Fprintf(hash, "path:%s:", key.ImagePath)
 	fmt.Fprintf(hash, "mtime:%d:", key.ImageMtime)
 	fmt.Fprintf(hash, "box:%.2f,%.2f,%.2f,%.2f:", key.BoxX, key.BoxY, key.BoxW, key.BoxH)
+	fmt.Fprintf(hash, "orient:%d:", key.Orientation)
 	fmt.Fprintf(hash, "padding:%.4f:", key.Padding)
 	fmt.Fprintf(hash, "maxsize:%d:", key.MaxSize)
 	fmt.Fprintf(hash, "format:%s", key.Format)

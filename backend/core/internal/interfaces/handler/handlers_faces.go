@@ -516,7 +516,7 @@ func (s *Server) handleFaceThumbnail(c *gin.Context) {
 		float32(face.Y),
 		float32(face.Width),
 		float32(face.Height),
-		1, // orientation - will be read from image file
+		0, // orientation is read from the image file EXIF metadata
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgImageThumbnailFailed))

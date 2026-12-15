@@ -182,13 +182,15 @@ together with counters of processed and total photos.
 ### Requirement: People are listed with a cover photo and count
 
 `GET /api/people` SHALL return the people discovered by face recognition, each
-with a display name, its photo count, and a cover thumbnail reference.
+with a display name, its photo count, a cover thumbnail reference, and the id of
+the person's cover face (`coverFaceId`, absent when the person has no cover
+face).
 
 <!-- focused-spec:id=face-recognition.people-listed -->
 #### Scenario: Discovered people are listed with cover and count
 
 - **WHEN** face recognition has produced at least one person that appears in K photos
-- **THEN** `GET /api/people` returns that person with `photoCount` equal to K and a non-empty cover thumbnail reference
+- **THEN** `GET /api/people` returns that person with `photoCount` equal to K, a non-empty `coverThumbnail` reference, and `coverFaceId` identifying the person's cover face
 
 ### Requirement: A person's photos are browsable
 
@@ -220,14 +222,23 @@ SHALL start the background job when the administrator launches it.
 
 ### Requirement: People view renders a person grid
 
-The People tab SHALL render one tile per person with the person's name and cover
+The People tab SHALL render one tile per person with the person's name and a
+cover thumbnail focused on that person's face: a square crop around the bounding
+box of the person's cover face. When the person has no cover face or the face
+thumbnail cannot be loaded, the tile SHALL fall back to the existing full-photo
 thumbnail.
 
 <!-- focused-spec:id=face-recognition.people-grid -->
 #### Scenario: People grid shows every person
 
 - **WHEN** the People tab loads with one or more discovered people
-- **THEN** the tab renders one tile per person, each showing the person's name and cover thumbnail
+- **THEN** the tab renders one tile per person, each showing the person's name and a cover thumbnail showing a square crop around that person's face
+
+<!-- focused-spec:id=face-recognition.people-grid-face-fallback -->
+#### Scenario: Missing face thumbnail falls back to the full photo
+
+- **WHEN** a person has no cover face or the face thumbnail request fails
+- **THEN** the tile shows the person's full-photo cover thumbnail instead of an empty image
 
 ### Requirement: People view shows an empty state
 
@@ -1232,3 +1243,70 @@ leftover, and SHALL NOT support a merge.
 
 - **WHEN** gating is enabled and a below-floor face links to a person founded by a qualifying face
 - **THEN** that face joins the person
+
+### Requirement: The recognition job records the configuration fingerprint of its successful runs
+
+The recognition job SHALL record in a persistent run-metadata store the
+configuration fingerprint of the faces service that produced the last successful
+analysis pass, together with the time of that success. The fingerprint identifies
+the embedding-affecting faces-service configuration; identical configurations
+SHALL produce the same fingerprint and any change of one such setting SHALL
+produce a different fingerprint.
+
+<!-- focused-spec:id=face-recognition.run-metadata-stores-fingerprint -->
+#### Scenario: A successful pass stores its fingerprint
+
+- **WHEN** a recognition pass completes without error against a faces service whose health reports the fingerprint `fp-1`
+- **THEN** the run-metadata store holds the fingerprint `fp-1` and the success timestamp
+
+### Requirement: A faces-service configuration change invalidates and re-runs the gallery automatically
+
+When the fingerprint reported by the faces service health differs from the
+fingerprint of the last successful pass, the recognition job SHALL invalidate the
+gallery automatically: every image SHALL be re-analysed, the generated people
+rebuilt and the generated exemplar references cleared, while manual people and
+manual face assignments are preserved. When the fingerprint matches, the job
+SHALL NOT invalidate anything.
+
+<!-- focused-spec:id=face-recognition.changed-fingerprint-invalidates -->
+#### Scenario: A changed fingerprint triggers full invalidation
+
+- **WHEN** the faces service health reports fingerprint `fp-2` while the run metadata holds `fp-1`
+- **THEN** the next pass re-analyses every image and rebuilds the generated people instead of skipping the already-analysed photos
+
+<!-- focused-spec:id=face-recognition.same-fingerprint-is-incremental -->
+#### Scenario: An unchanged fingerprint keeps incremental behaviour
+
+- **WHEN** the faces service health reports the same fingerprint the run metadata holds
+- **THEN** the pass analyses only the images the current analyser has not seen and does not discard stored people
+
+<!-- focused-spec:id=face-recognition.missing-fingerprint-never-invalidates -->
+#### Scenario: A missing fingerprint never invalidates
+
+- **WHEN** the faces service health reports no fingerprint (older service or unreachable)
+- **THEN** the job keeps the stored fingerprint, invalidates nothing and runs with its normal behaviour
+
+<!-- focused-spec:id=face-recognition.failed-pass-keeps-old-fingerprint -->
+#### Scenario: A failed pass does not update the fingerprint
+
+- **WHEN** a pass against a faces service reporting fingerprint `fp-2` fails before completing
+- **THEN** the run metadata still holds `fp-1`, so the next pass invalidates again instead of treating `fp-2` as already applied
+
+### Requirement: The faces service reports its configuration fingerprint
+
+The faces service SHALL expose, in `GET /faces/health`, a `configFingerprint`
+string computed deterministically from its embedding-affecting configuration.
+The fingerprint SHALL be stable across restarts for one configuration and SHALL
+change when any embedding-affecting setting changes.
+
+<!-- focused-spec:id=face-recognition.health-reports-fingerprint -->
+#### Scenario: Health reports the fingerprint
+
+- **WHEN** `GET /faces/health` is called
+- **THEN** the response contains a non-empty `configFingerprint` string
+
+<!-- focused-spec:id=face-recognition.fingerprint-follows-model-pack -->
+#### Scenario: The fingerprint changes with the model pack
+
+- **WHEN** the service is started with `FACES_MODEL_NAME` set to a different pack than the default
+- **THEN** the reported `configFingerprint` differs from the default-configuration fingerprint

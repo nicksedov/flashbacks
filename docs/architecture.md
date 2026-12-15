@@ -12,6 +12,7 @@ Flashbacks is a microservices-based image management platform with AI-powered se
 | **core** | 5170 | Main backend API | Go 1.25+, Gin, PostgreSQL 16+ |
 | **exif** | 5172 | EXIF metadata extraction | Go 1.25+ |
 | **ocr** | 5174 | Text recognition in images | Go 1.25+ |
+| **faces** | 5173 | Face detection, embedding and clustering | Python 3.11+, FastAPI, ONNX Runtime |
 | **registry** | 5176 | Service discovery + configuration KV store | Go 1.25+, embedded etcd |
 | **postgres** | 5432 | Database (multiple logical DBs) | PostgreSQL 16 with pgvector |
 
@@ -24,6 +25,7 @@ flashbacks/
 │   ├── core/          # Core Go API service
 │   ├── exif/                 # EXIF metadata service
 │   ├── ocr/                  # OCR text detection service
+│   ├── faces/                # Face recognition service (Python/FastAPI)
 │   └── registry/             # Service discovery + config registry (embedded etcd)
 ├── tools/                    # Utilities (embeddings-builder)
 ├── docs/                     # Shared documentation
@@ -74,10 +76,22 @@ flashbacks/
 │ EXIF metadata │   │ Text recognition│  │  flashbacks   │
 │ extraction    │   │ & classification│ │  (pgvector)   │
 └───────────────┘   └───────────────┘   └───────────────┘
+        ▲
+        │ core calls faces for face detection,
+        │ embedding and clustering
+┌───────────────┐
+│ faces         │
+│    :5173      │
+│               │
+│ Face recognition│
+│ (SCRFD/ArcFace)│
+└───────────────┘
 ```
 
-All Go services (`core`, `exif`, `ocr`) register with the **registry** (`:5176`,
-embedded etcd) and read their configuration, secrets, and peer locations from it.
+All Go services (`core`, `exif`, `ocr`, `registry`) register with the
+**registry** (`:5176`, embedded etcd) and read their configuration, secrets,
+and peer locations from it. The `faces` service is a Python/FastAPI service
+(`core` addresses it through `FACES_SERVICE_URL`).
 
 ## Data Flow
 
@@ -149,6 +163,7 @@ All services communicate via HTTP REST:
 | core/exif/ocr | registry | Registration, configuration, secrets |
 | core | exif | EXIF extraction (URL resolved from discovery) |
 | core | ocr | Text recognition (URL resolved from discovery) |
+| core | faces | Face detection, embedding and clustering (`FACES_SERVICE_URL`) |
 | embeddings-builder | core DB | Populate embeddings |
 
 ## Configuration Management

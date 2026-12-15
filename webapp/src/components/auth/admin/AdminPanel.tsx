@@ -69,6 +69,7 @@ export function AdminPanel() {
         onResetPassword={setResettingUser}
         onDelete={removeUser}
         onToggleActive={toggleActive}
+        onApprove={approve}
       />
 
       <CreateUserDialog open={isCreateOpen} onOpenChange={setIsCreateOpen} onSuccess={refresh} />

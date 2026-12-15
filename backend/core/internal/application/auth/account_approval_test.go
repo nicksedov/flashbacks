@@ -195,6 +195,29 @@ func TestUserService_ApproveUser_Success(t *testing.T) {
 	assert.NotNil(t, user.StatusChangedBy)
 }
 
+// TestUserService_ApproveUser_RejectedAccount guards the spec scenario
+// "Re-approve a rejected account": approving a rejected account reinstates it
+// and clears the rejection reason.
+func TestUserService_ApproveUser_RejectedAccount(t *testing.T) {
+	svc, cleanup := setupUserService(t)
+	defer cleanup()
+
+	admin := testutil.SeedUserWithHash(t, svc.db, "admin", "Admin", domain.RoleAdmin, true, "hash")
+	rejectedUser := testutil.SeedUserWithHash(t, svc.db, "rejected", "Rejected", domain.RoleUser, true, "hash")
+	require.NoError(t, svc.db.Model(rejectedUser).Updates(map[string]interface{}{
+		"account_status":   domain.AccountStatusRejected,
+		"rejection_reason": "Duplicate account",
+	}).Error)
+
+	user, err := svc.ApproveUser(context.Background(), admin.ID, rejectedUser.ID)
+	require.NoError(t, err)
+	require.NotNil(t, user)
+	assert.Equal(t, domain.AccountStatusActive, user.AccountStatus)
+	assert.Equal(t, "", user.RejectionReason)
+	assert.NotNil(t, user.StatusChangedAt)
+	assert.NotNil(t, user.StatusChangedBy)
+}
+
 func TestUserService_ApproveUser_NotPending(t *testing.T) {
 	svc, cleanup := setupUserService(t)
 	defer cleanup()

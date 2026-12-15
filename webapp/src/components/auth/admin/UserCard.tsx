@@ -1,4 +1,4 @@
-import { KeyRound, Pencil, Save, Trash2, X } from "lucide-react"
+import { Check, KeyRound, Pencil, Save, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
@@ -13,6 +13,7 @@ export interface UserCardProps {
   onResetPassword: () => void
   onDelete: () => void
   onToggleActive: () => Promise<void>
+  onApprove: () => void
 }
 
 export function UserCard({
@@ -22,6 +23,7 @@ export function UserCard({
   onResetPassword,
   onDelete,
   onToggleActive,
+  onApprove,
 }: UserCardProps) {
   const { t } = useTranslation()
   return (
@@ -50,6 +52,14 @@ export function UserCard({
             <Badge variant={user.isActive ? "outline" : "destructive"}>
               {user.isActive ? t("adminPanel.statusActive") : t("adminPanel.statusDisabled")}
             </Badge>
+          )}
+          {/* A rejected decision is reversible: the admin can re-approve the
+              account from the user list instead of recreating it. */}
+          {user.accountStatus === "rejected" && (
+            <Button variant="default" size="sm" onClick={onApprove}>
+              <Check className="mr-1 h-4 w-4" />
+              {t("adminPanel.approve")}
+            </Button>
           )}
           {!isCurrentUser && (
             <>

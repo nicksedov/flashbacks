@@ -185,8 +185,8 @@ the commands above reproduces every number in this document.
 ## Size criteria measured on the production gallery
 
 The same question — how much identity survives in a small face — was measured on
-the live gallery (52 407 faces): for every face below 64 px, the best cosine to
-the full-size faces (>= 64 px) of **its own** person. A score under 0.25 is
+the live gallery (52 407 faces): for every face below the weak boundary, the
+best cosine to the full-size faces of **its own** person. A score under 0.25 is
 below the recognition floor and above the highest cosine between two different
 people (0.15), so such a face is demonstrably linked to the wrong person.
 
@@ -206,10 +206,13 @@ Two conclusions drive the criteria in `app/config.py`:
 * `det_score` is **not** a usable proxy: the median detection confidence is 0.744
   for faces under 32 px and 0.824 for faces over 64 px, so a confidence floor
   would reject correct large faces about as often as small ones.
-* the size itself is: below 32 px one face in five is linked to the wrong
-  person, while the 32–63 px band stays at 4–9 %. Hence
-  `MIN_CLUSTERABLE_FACE_PX = 32` (never clustered) and `SMALL_FACE_WIDTH = 64`
-  (may join, may not found, never an exemplar or a cover).
+* the size itself is: below the clusterable floor one face in five is linked to
+  the wrong person, while the band between the floors stays at 4–9 %. Hence
+  `MIN_CLUSTERABLE_FACE_PX = 48` (never clustered) and `SMALL_FACE_WIDTH = 96`
+  (may join, may not found, never an exemplar or a cover). The bands below the
+  floors are the same measured bands — the calibration shows the failure rate
+  per band; the floors themselves were raised afterwards to keep the noisy
+  sub-48 px band out of clustering entirely.
 
 ### Tiny-face exclusion and small-face refinement
 

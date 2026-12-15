@@ -118,8 +118,10 @@ func (s *UserService) ListUsers(ctx context.Context, status string) ([]domain.Us
 	return users, nil
 }
 
-// ApproveUser approves a pending user account (admin action).
-// The account transitions pending -> active, allowing the user to log in.
+// ApproveUser approves a pending or rejected user account (admin action).
+// The account transitions pending|rejected -> active, allowing the user to log
+// in; a rejection decision is reversible so an admin can reinstate a rejected
+// account without recreating it.
 func (s *UserService) ApproveUser(ctx context.Context, adminID, userID uint) (*domain.User, error) {
 	// Verify admin exists
 	var admin domain.User
@@ -135,7 +137,8 @@ func (s *UserService) ApproveUser(ctx context.Context, adminID, userID uint) (*d
 		return nil, err
 	}
 
-	if user.AccountStatus != domain.AccountStatusPending {
+	if user.AccountStatus != domain.AccountStatusPending &&
+		user.AccountStatus != domain.AccountStatusRejected {
 		return nil, domain.ErrUserNotPending
 	}
 

@@ -585,6 +585,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sync-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get sync history entries for a date range
+         * @description Sync history records filtered by date range. `from`/`to` are RFC 3339
+         *     timestamps; both default to the last 7 days. Timestamps in the entries
+         *     are formatted in the gallery sync schedule's timezone.
+         */
+        get: operations["getSyncHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exif-status": {
         parameters: {
             query?: never;
@@ -2088,6 +2110,20 @@ export interface components {
             lastSyncUpdated?: number;
             lastSyncDeleted?: number;
         };
+        SyncHistoryResponse: {
+            entries?: components["schemas"]["SyncHistoryEntry"][];
+            /** @description Number of entries in this response */
+            total?: number;
+        };
+        SyncHistoryEntry: {
+            id?: number;
+            /** @description Timestamp formatted in the sync schedule's timezone */
+            createdAt?: string;
+            newFiles?: number;
+            updatedFiles?: number;
+            deletedFiles?: number;
+            thumbnailsGenerated?: number;
+        };
         ExifStatusResponse: {
             status?: string;
             exiftoolAvailable?: boolean;
@@ -3524,6 +3560,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SyncStatusResponse"];
                 };
+            };
+        };
+    };
+    getSyncHistory: {
+        parameters: {
+            query?: {
+                /** @description Range start (RFC 3339). Defaults to 7 days before now. */
+                from?: string;
+                /** @description Range end (RFC 3339). Defaults to now. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync history entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncHistoryResponse"];
+                };
+            };
+            /** @description Invalid from/to timestamp format */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

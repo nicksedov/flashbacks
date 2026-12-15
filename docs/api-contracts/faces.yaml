@@ -51,7 +51,7 @@ paths:
         confidence, quality score and embedding. This is the call the face
         recognition job uses, because embedding a face one request at a time
         re-runs detection over the whole image and made group photos exceed the
-        request budget. Faces narrower than 64 px are re-embedded from an
+        request budget. Faces narrower than 96 px are re-embedded from an
         upscaled padded crop to keep small faces recognisable.
       operationId: analyzeFaces
       requestBody:
@@ -249,13 +249,19 @@ components:
                 it is never labelled, never assigned to a person and never
                 makes one. Core reads it to skip clustering such faces and to
                 detach the ones already attached (`FACES_MIN_CLUSTERABLE_FACE_PX`,
-                default 32).
+                default 48).
+            tinyFacePx:
+              type: number
+              description: |
+                Smaller box side at or below which a detection is dropped during
+                analysis and never analysed at all: it carries no reliable
+                identity signal (`TINY_FACE_PX`, default 24).
             weakFacePx:
               type: number
               description: |
                 Size from which a face is a full participant. Below it a face is
                 *weak*: it may join a person but cannot found one, and it never
-                becomes a person exemplar or a cover (64, i.e. `SMALL_FACE_WIDTH`).
+                becomes a person exemplar or a cover (96, i.e. `SMALL_FACE_WIDTH`).
             clusterAlgo:
               type: string
               enum:

@@ -693,6 +693,39 @@ paths:
               schema:
                 $ref: "#/components/schemas/SyncStatusResponse"
 
+  /api/sync-history:
+    get:
+      summary: Get sync history entries for a date range
+      description: |
+        Sync history records filtered by date range. `from`/`to` are RFC 3339
+        timestamps; both default to the last 7 days. Timestamps in the entries
+        are formatted in the gallery sync schedule's timezone.
+      operationId: getSyncHistory
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Range start (RFC 3339). Defaults to 7 days before now.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Range end (RFC 3339). Defaults to now.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Sync history entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncHistoryResponse"
+        "400":
+          description: Invalid from/to timestamp format
+
   /api/exif-status:
     get:
       summary: Get EXIF service connection status
@@ -2685,6 +2718,34 @@ components:
         lastSyncUpdated:
           type: integer
         lastSyncDeleted:
+          type: integer
+
+    SyncHistoryResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncHistoryEntry"
+        total:
+          type: integer
+          description: Number of entries in this response
+
+    SyncHistoryEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        createdAt:
+          type: string
+          description: Timestamp formatted in the sync schedule's timezone
+        newFiles:
+          type: integer
+        updatedFiles:
+          type: integer
+        deletedFiles:
+          type: integer
+        thumbnailsGenerated:
           type: integer
 
     ExifStatusResponse:

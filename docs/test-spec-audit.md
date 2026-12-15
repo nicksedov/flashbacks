@@ -100,12 +100,12 @@ measurements.
   arbitrary order). `handleGetTrash` selected same-day overflow rows by `id` only;
   it now continues after the ordering key `(deleted_at, id)`. Covered by
   `trash.cursor-pagination`.
-- **Re-approving a rejected account is not supported**, although the
-  specification's admin-approval-queue requirement lists it. `ApproveUser`
-  returns `auth.user_not_pending` for anything that is not `pending`, and the
-  user card has no approve action. The queue tests therefore cover the pending
-  queue, reject dialog, and status badges only; the re-approve scenario remains
-  an open product gap.
+- **Re-approving a rejected account is now supported** (the specification's
+  admin-approval-queue requirement lists it). `ApproveUser` accepts `pending`
+  and `rejected` accounts and clears the rejection reason; the user card shows
+  an Approve action for rejected accounts. Covered by
+  `TestUserService_ApproveUser_RejectedAccount` and the UserCard re-approve
+  tests.
 
 ## Remaining specification gaps (behaviour without tests)
 
@@ -120,7 +120,7 @@ bound. They are coverage gaps in the test suite, not missing specification text.
   index).
 - Mode-switching semantics for existing accounts.
 - Frontend registration flow (auto-login, pending screen, admin-only hiding).
-- Re-approving a rejected account (product support missing, see above).
+
 - Specific localized account/approval strings.
 
 ### auth-localization
@@ -181,15 +181,12 @@ already registered under `gallery-browsing`.
 
 ## Follow-up recommendations
 
-1. Implement re-approval of `rejected` accounts (service guard, admin action, and
-   the corresponding component/integration test) so the admin approval queue
-   requirement is fully satisfied.
-2. Add an end-to-end test for "pre-authentication choice does not overwrite the
+1. Add an end-to-end test for "pre-authentication choice does not overwrite the
    account" once a browser-level harness is available.
-3. Add Trash tests for infinite scroll, the shared empty state, and lightbox
+2. Add Trash tests for infinite scroll, the shared empty state, and lightbox
    metadata (original location and deletion date).
-4. Add frontend registration-flow tests (auto-login, pending screen, admin-only
+3. Add frontend registration-flow tests (auto-login, pending screen, admin-only
    hiding) to close the remaining account-registration UI gap.
-5. Keep the brand/third-party asset and snapshot checks green when dependencies
+4. Keep the brand/third-party asset and snapshot checks green when dependencies
    or brand assets change; update the AboutTab snapshot deliberately in the same
    commit as the dependency change.

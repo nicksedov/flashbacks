@@ -396,6 +396,7 @@ func (m *Manager) rebuildReferences(
 			faceID:      face.ID,
 			imageFileID: face.ImageFileID,
 			confidence:  face.Confidence,
+			quality:     face.Quality,
 			width:       face.Width,
 			height:      face.Height,
 		})

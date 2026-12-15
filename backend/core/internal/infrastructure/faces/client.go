@@ -23,10 +23,14 @@ type FaceBox struct {
 }
 
 // AnalyzedFace is one face returned by /faces/analyze: its box, detection
-// confidence and embedding, all computed in a single model pass.
+// confidence, quality score and embedding, all computed in a single model pass.
 type AnalyzedFace struct {
 	FaceBox
 	Embedding []float32 `json:"embedding"`
+	// Quality is the composite quality score in [0, 1] (sharpness, pose and
+	// detection confidence). Zero on services older than the quality contract:
+	// core then falls back to the detection confidence.
+	Quality float64 `json:"quality"`
 }
 
 // BatchResult is one entry of a batch analysis: the faces detected on one

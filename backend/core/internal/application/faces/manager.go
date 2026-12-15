@@ -721,8 +721,19 @@ type faceRef struct {
 	faceID      uint
 	imageFileID uint
 	confidence  float32
+	quality     float32
 	width       float32
 	height      float32
+}
+
+// score returns the quality score of the face, falling back to the detection
+// confidence when the faces service did not report one (older service or a
+// face analysed before the quality column existed).
+func (f faceRef) score() float32 {
+	if f.quality > 0 {
+		return f.quality
+	}
+	return f.confidence
 }
 
 // minFaceSide returns the smaller side of a box in stored pixels. That is the
@@ -829,6 +840,7 @@ func (m *Manager) refreshPersonCovers(facesPerImage map[uint]int) {
 			faceID:      face.ID,
 			imageFileID: face.ImageFileID,
 			confidence:  face.Confidence,
+			quality:     face.Quality,
 			width:       face.Width,
 			height:      face.Height,
 		})
@@ -871,7 +883,7 @@ func (m *Manager) replaceFaces(imageFileID uint, faces []facesclient.AnalyzedFac
 		if len(face.Embedding) == 0 {
 			continue
 		}
-		m.persistFace(imageFileID, face.FaceBox, face.Embedding)
+		m.persistFace(imageFileID, face.FaceBox, float32(face.Quality), face.Embedding)
 	}
 }
 
@@ -884,7 +896,7 @@ func (m *Manager) markScanned(imageFileID uint) {
 }
 
 // persistFace stores a detected face and its embedding.
-func (m *Manager) persistFace(imageFileID uint, box facesclient.FaceBox, vec []float32) {
+func (m *Manager) persistFace(imageFileID uint, box facesclient.FaceBox, quality float32, vec []float32) {
 	face := domain.Face{
 		ImageFileID: imageFileID,
 		X:           box.X,
@@ -892,6 +904,7 @@ func (m *Manager) persistFace(imageFileID uint, box facesclient.FaceBox, vec []f
 		Width:       box.Width,
 		Height:      box.Height,
 		Confidence:  box.Confidence,
+		Quality:     quality,
 	}
 	if err := m.db.Create(&face).Error; err != nil {
 		m.setError(fmt.Sprintf("persist face: %v", err))
@@ -964,6 +977,7 @@ func (m *Manager) clusterAssign(stopCh <-chan struct{}, facesPerImage map[uint]i
 			faceID:      face.ID,
 			imageFileID: face.ImageFileID,
 			confidence:  face.Confidence,
+			quality:     face.Quality,
 			width:       face.Width,
 			height:      face.Height,
 		})
@@ -1170,10 +1184,10 @@ func (m *Manager) resetGeneratedPeople() {
 //
 // A face below the service's size floor holds too few real pixels for the
 // recognizer, so the link it carries is mostly resampling noise: on the
-// production gallery 15-21% of the faces under 32 px do not even reach
-// RECOGNITION_MIN_SIMILARITY against their own person's strong faces, while the
-// 32-63 px band stays at 4-9%. Detaching them is what stops a small face from
-// claiming someone else's identity.
+// production gallery 15-21% of the faces under the clusterable floor do not
+// even reach RECOGNITION_MIN_SIMILARITY against their own person's strong
+// faces, while the band between the floors stays at 4-9%. Detaching them is
+// what stops a small face from claiming someone else's identity.
 //
 // A manual assignment is a user decision and is left alone: overriding it would
 // silently undo an explicit action. The step is idempotent and runs on a full
@@ -1364,7 +1378,10 @@ func (m *Manager) clusterFromCandidates(
 		// The smaller side, so a box stored in the un-rotated frame is judged by
 		// the side that matches the face's real scale.
 		facts.Widths[index] = minFaceSide(member.width, member.height)
-		facts.Qualities[index] = member.confidence
+		// The service judges photo diversity and (with the quality gate on)
+		// the founding bar by the analysis quality score, not the raw detection
+		// confidence: prefer the stored quality, fall back to confidence.
+		facts.Qualities[index] = member.score()
 	}
 	for _, seed := range seeds {
 		for _, neighbour := range candidates[seed] {

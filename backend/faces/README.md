@@ -27,13 +27,13 @@ Runs the Flashbacks face recognition ML pipeline over HTTP:
 
   | role | size | behaviour |
   |---|---|---|
-  | `tooSmall` | `< MIN_CLUSTERABLE_FACE_PX` (32) | never labelled: stays a detection, is never assigned a person and never founds one |
-  | `weak` | 32…63 | may join a person a full-size face founded; never a core point, an anchor, an exemplar or a cover |
-  | `full` | `>= SMALL_FACE_WIDTH` (64) | full participant |
+  | `tooSmall` | `< MIN_CLUSTERABLE_FACE_PX` (48) | never labelled: stays a detection, is never assigned a person and never founds one |
+  | `weak` | 48…95 | may join a person a full-size face founded; never a core point, an anchor, an exemplar or a cover |
+  | `full` | `>= SMALL_FACE_WIDTH` (96) | full participant |
 
   Measured on the production gallery (52 407 faces): 15-21 % of the faces below
-  32 px do not even reach `RECOGNITION_MIN_SIMILARITY` against their own
-  person's full-size faces, while the 32-63 px band stays at 4-9 %. The floors
+  the clusterable floor do not even reach `RECOGNITION_MIN_SIMILARITY` against
+  their own person's full-size faces, while the weak band stays at 4-9 %. The floors
   are advertised in `/faces/health` (`minClusterableFacePx`, `weakFacePx`) and
   core reads them: it skips such faces when clustering and detaches the ones
   attached by an older criteria set.

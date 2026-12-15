@@ -110,6 +110,7 @@ go test ./... -coverprofile=coverage.out
 | `FACES_CLUSTER_NEIGHBOURS` | Candidates per unassigned face in the store path | `16` |
 | `FACES_CLUSTER_TIMEOUT` | Budget for one clustering decision and the neighbour index build (Go duration) | `10m` |
 | `FACES_RECLUSTER_ALL` | One-shot repair flag: the first pass on a fully analysed gallery deletes the generated people (named ones are kept) and clusters everything again | `false` |
+| *(faces config fingerprint)* | The recognition job compares the faces service's health `configFingerprint` with the one recorded after the last successful pass. When it changes (model pack, preprocessing variant, clusterable-face floor or quality gate), every stored embedding is invalidated, generated people are rebuilt and the whole gallery is re-analysed and re-clustered. A missing fingerprint (old or unreachable faces service) never invalidates. | automatic |
 | `LLM_MODELS_CACHE_TTL` | How long a stored provider model catalog stays valid before it is re-collected on read (Go duration) | `24h` |
 
 ## Thumbnail Cache

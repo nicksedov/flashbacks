@@ -68,6 +68,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&domain.PersonReference{},
 		&domain.Face{},
 		&domain.FaceEmbedding{},
+		&domain.FaceRun{},
 	); err != nil {
 		t.Fatalf("failed to migrate test database: %v", err)
 	}

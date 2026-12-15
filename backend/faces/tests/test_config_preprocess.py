@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 from app.config import (
+    MODEL_NAME_DEFAULT,
     PREPROCESS_DEFAULT,
     PREPROCESS_VARIANTS,
     QUALITY_GATE_DEFAULT,
@@ -74,6 +75,19 @@ def test_variant_versions_follow_the_design_mapping() -> None:
 
 def test_quality_gate_variants_are_registered() -> None:
     assert QUALITY_GATE_VARIANTS == ("off", "on")
+
+
+def test_model_pack_defaults_to_buffalo_l() -> None:
+    assert FaceSettings.from_env({}).model_name == MODEL_NAME_DEFAULT
+
+
+def test_model_pack_is_configurable() -> None:
+    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "buffalo_xl"})
+    assert settings.model_name == "buffalo_xl"
+
+
+def test_blank_model_pack_falls_back_to_the_default() -> None:
+    assert FaceSettings.from_env({"FACES_MODEL_NAME": "  "}).model_name == MODEL_NAME_DEFAULT
 
 
 def test_fingerprint_is_stable_for_identical_settings() -> None:

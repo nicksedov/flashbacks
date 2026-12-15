@@ -18,18 +18,26 @@ from PIL import Image
 from app.config import EMBEDDING_DIM, FaceSettings
 from app.engine import FaceEngine
 
-FRAME_WIDTH = 128
-REFINED_BOX = (80.0, 80.0, 240.0, 240.0)
-#: All five landmarks land inside a 320 px upscaled crop.
+FRAME_WIDTH = 320
+#: The refined detection sits at the expected (scaled) position of every
+#: ``SMALL_BOXES`` entry in the upscaled crop — the IoU guard must accept it.
+#: Every 120x60 px box yields a 120x120 px crop at scale 96/60 = 1.6, so the
+#: expected box is always (48, 48, 144, 144) inside the crop.
+REFINED_BOX = (48.0, 48.0, 144.0, 144.0)
+#: Landmarks inside the refined face's box in the upscaled crop, so
+#: ``face_align.norm_crop`` succeeds on the batched refinement path.
 KPS = np.array(
-    [[80.0, 80.0], [160.0, 80.0], [120.0, 120.0], [80.0, 160.0], [160.0, 160.0]],
+    [[48.0, 48.0], [144.0, 48.0], [96.0, 96.0], [66.0, 126.0], [126.0, 126.0]],
     dtype=np.float32,
 )
 UNIT = np.zeros(EMBEDDING_DIM)
 UNIT[0] = 1.0
 
-#: Boxes narrower than SMALL_FACE_WIDTH (64 px) on a 128 px frame.
-SMALL_BOXES = [(10, 10, 30, 30), (40, 10, 60, 30), (70, 10, 90, 30)]
+#: Boxes narrower than SMALL_FACE_WIDTH (96 px) but wider than TINY_FACE_PX
+#: (24 px) on a 320 px frame. These exercise the batched small-face refinement
+#: path without being excluded by the tiny-face filter.
+SMALL_BOXES = [(40, 40, 100, 100), (140, 40, 200, 100), (240, 40, 300, 100)]
+# (boxes kept as-is; their expected refined positions are uniform)
 
 
 def _frame_b64(width: int = FRAME_WIDTH) -> str:
@@ -40,10 +48,12 @@ def _frame_b64(width: int = FRAME_WIDTH) -> str:
 
 
 class FakeFace:
-    def __init__(self, bbox: tuple[float, float, float, float]) -> None:
+    def __init__(
+        self, bbox: tuple[float, float, float, float], kps: np.ndarray | None = KPS
+    ) -> None:
         self.bbox = np.asarray(bbox, dtype=np.float32)
         self.det_score = 0.99
-        self.kps = KPS
+        self.kps = kps
         self.normed_embedding = UNIT
 
 
@@ -89,7 +99,9 @@ class FakeAnalysis:
     def get(self, img):
         if img.shape[1] == FRAME_WIDTH:
             return [FakeFace(box) for box in self.frame_boxes]
-        return [FakeFace(REFINED_BOX)] if self.crop_faces else []
+        # Every SMALL_BOXES entry upscales to the same expected position, so
+        # the refinement face is uniform across crops.
+        return [FakeFace(REFINED_BOX, kps=KPS)] if self.crop_faces else []
 
 
 def _engine(analysis: FakeAnalysis, recognition_batch: int) -> FaceEngine:

@@ -36,46 +36,47 @@ CLUSTER_MIN_SIMILARITY = 0.4
 #: A face narrower than this many pixels embeds poorly: the recognizer aligns it
 #: onto a 112x112 canvas from very few real pixels, so its vector drifts away
 #: from the same person's portrait. Such a face is re-embedded from an upscaled
-#: padded crop (measured on the G7 group photo: a 21 px wide face scores 0.29
-#: against its portrait this way, 0.22 when embedded from the full frame).
+#: padded crop.
 #:
 #: It is also the boundary between a ``weak`` face and a ``full`` one: a face
 #: below it may join a person but may never found one, and never becomes an
 #: exemplar or a cover.
-SMALL_FACE_WIDTH = 64
+SMALL_FACE_WIDTH = 96
 
-#: A face whose smaller side is below this many pixels never takes part in
-#: clustering: alignment onto the 112x112 recognizer canvas interpolates so few
-#: real pixels that the vector is mostly resampling artefact. Measured on the
-#: production gallery (52k faces): 15-21% of the faces below 32 px do not even
-#: reach RECOGNITION_MIN_SIMILARITY against their own person's strong faces,
-#: while the 32-63 px band stays at 4-9%, so the floor sits at 32 px.
+#: A face whose smaller side is at or below this many pixels is excluded from
+#: the analysis result entirely: it is never returned to core, never stored, and
+#: never sent through the recognizer. Measured on the production gallery (52k
+#: faces): only 79% of faces in the 20-24 px band reach the recognition
+#: threshold against their own person, so 1 in 5 is demonstrably linked to the
+#: wrong person. These faces waste detection and recognition compute without
+#: contributing reliable identity signals.
 #:
 #: The size of a face is its box's smaller side (``LEAST(width, height)``):
 #: bounding boxes are reported in the stored, un-rotated frame, so on a photo
 #: with EXIF orientation 5-8 the box width is the face's upright height.
-MIN_CLUSTERABLE_FACE_PX = 32
+TINY_FACE_PX = 24
 
-#: Padded crop (a multiple of the face box) and target face width used when
-#: re-embedding a small face. Two box widths of context keeps the detector from
-#: clipping the chin and forehead the recognizer aligns on.
+#: A face whose smaller side is below this many pixels never takes part in
+#: clustering: alignment onto the 112x112 recognizer canvas interpolates so few
+#: real pixels that the vector is mostly resampling artefact.
+#:
+#: The size of a face is its box's smaller side (``LEAST(width, height)``):
+#: bounding boxes are reported in the stored, un-rotated frame, so on a photo
+#: with EXIF orientation 5-8 the box width is the face's upright height.
+MIN_CLUSTERABLE_FACE_PX = 48
+
+#: Padded crop (a multiple of the face box) used when re-embedding a small
+#: face. Two box widths of context keeps the detector from clipping the chin
+#: and forehead the recognizer aligns on. The upscaled crop targets
+#: ``SMALL_FACE_WIDTH`` px face width — the same boundary that makes the face
+#: "small" in the first place, so refinement always lands just above it.
 UPSCALE_PADDING = 2.0
-UPSCALE_TARGET_WIDTH = 160
 
 #: How much the face detected in the upscaled crop must overlap the expected
 #: position of the original detection. A dense group photo puts other faces
 #: inside the padded crop, and without this guard the neighbouring face's
 #: embedding was used, merging different people into one.
 UPSCALE_MIN_IOU = 0.5
-
-#: Target face width for the second, more aggressive upscale pass. When the
-#: first pass (``UPSCALE_TARGET_WIDTH``) finds no face overlapping the original
-#: detection, a larger crop is upscaled further so very small faces (20-23 px,
-#: where only 79% bind to their own person on the production gallery) get a
-#: chance to be detected. The wider crop and stronger zoom give the detector
-#: more real pixels to work with at the cost of more computation.
-UPSCALE_FALLBACK_TARGET_WIDTH = 240
-UPSCALE_FALLBACK_PADDING = 3.0
 
 #: Minimum cosine similarity for linking a leftover face to an existing group.
 #: Below ``CLUSTER_MIN_SIMILARITY`` because a small face never reaches it, above
@@ -117,12 +118,12 @@ CLUSTER_ALGOS = ("graph-v1", "graph-v2")
 
 #: InsightFace model pack loaded by the engine, selected with ``FACES_MODEL_NAME``.
 #: ``buffalo_l`` ships the w600k_r50 (ResNet50) recognizer and is the calibrated
-#: default used in production; ``antelopev2`` swaps in the larger
-#: Glint360K-trained ResNet100 recognizer. The name must match a pack published
-#: in the InsightFace model zoo (``buffalo_l/m/s/sc``, ``antelopev2``,
-#: ``cheetah_*``, ``raccoon_*``); any other name fails the model download with a
-#: 404. Switching packs changes every embedding vector: existing stored vectors
-#: were produced by a different model and must be recomputed before clustering.
+#: default used in production; ``buffalo_l+glint360k`` swaps in the larger
+#: Glint360K-trained recognizer, ``buffalo_xl`` the ResNet200 one. Any pack name
+#: InsightFace accepts is valid — the value is passed through to
+#: ``FaceAnalysis(name=...)``. Switching packs changes every embedding vector:
+#: existing stored vectors were produced by a different model and must be
+#: recomputed before clustering.
 MODEL_NAME_DEFAULT = "buffalo_l"
 
 #: Embedding-preprocessing variants, selected with ``FACES_PREPROCESS``.

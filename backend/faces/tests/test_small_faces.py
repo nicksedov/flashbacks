@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.config import MIN_CLUSTERABLE_FACE_PX, SMALL_FACE_WIDTH
+from app.config import MIN_CLUSTERABLE_FACE_PX, SMALL_FACE_WIDTH, TINY_FACE_PX
 from app.engine import FaceEngine, _drop_unfounded_labels, _face_roles, _face_sizes
 
 FULL = SMALL_FACE_WIDTH + 26  # 90 px: a full participant
@@ -174,3 +174,67 @@ def test_a_face_at_the_floor_is_clusterable() -> None:
 
     assert clusterable == [True]
     assert may_found == [False]
+
+
+# ─── Tiny-face exclusion from analyze ────────────────────────────────────────
+
+
+class _TinyStubFace:
+    """Minimal stand-in for an insightface Face with a configurable box."""
+
+    def __init__(self, box: tuple[float, float, float, float]) -> None:
+        import numpy as np
+
+        self.bbox = np.asarray(box, dtype=float)
+        self.det_score = 0.99
+        self.kps = np.array(
+            [[10.0, 10.0], [20.0, 10.0], [15.0, 15.0], [10.0, 20.0], [20.0, 20.0]],
+            dtype=float,
+        )
+        self.normed_embedding = np.zeros(512)
+        self.normed_embedding[0] = 1.0
+
+
+class _TinyStubAnalysis:
+    """Returns the configured faces on the frame, none on crops."""
+
+    def __init__(self, faces: list) -> None:
+        self._faces = faces
+        self.calls = 0
+
+    def get(self, img):
+        self.calls += 1
+        if self.calls == 1:
+            return list(self._faces)
+        return []
+
+
+def test_tiny_face_is_excluded_from_analyze(image) -> None:
+    """A face whose smaller side is ≤ TINY_FACE_PX is not returned."""
+    tiny = _TinyStubFace((10.0, 10.0, 30.0, 30.0))  # 20x20 px
+    analysis = _TinyStubAnalysis([tiny])
+    engine = FaceEngine()
+    engine.ensure_loaded = lambda: analysis
+
+    faces = engine.analyze(image)
+
+    assert len(faces) == 0
+
+
+def test_face_just_above_tiny_floor_is_included(image) -> None:
+    """A face whose smaller side is TINY_FACE_PX + 1 is returned."""
+    face = _TinyStubFace((10.0, 10.0, 35.0, 35.0))  # 25x25 px > 23
+    analysis = _TinyStubAnalysis([face])
+    engine = FaceEngine()
+    engine.ensure_loaded = lambda: analysis
+
+    faces = engine.analyze(image)
+
+    assert len(faces) == 1
+
+
+def test_health_reports_tiny_face_floor(client) -> None:
+    """The health endpoint reports the tiny-face exclusion floor."""
+    thresholds = client.get("/faces/health").json()["thresholds"]
+
+    assert thresholds["tinyFacePx"] == TINY_FACE_PX

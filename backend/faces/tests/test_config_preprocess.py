@@ -77,17 +77,22 @@ def test_quality_gate_variants_are_registered() -> None:
     assert QUALITY_GATE_VARIANTS == ("off", "on")
 
 
-def test_model_pack_defaults_to_buffalo_l() -> None:
-    assert FaceSettings.from_env({}).model_name == MODEL_NAME_DEFAULT
+def test_default_model_name_is_buffalo_l() -> None:
+    settings = FaceSettings.from_env({})
+
+    assert settings.model_name == MODEL_NAME_DEFAULT == "buffalo_l"
 
 
-def test_model_pack_is_configurable() -> None:
-    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "antelopev2"})
-    assert settings.model_name == "antelopev2"
+def test_configured_model_name_is_selected() -> None:
+    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "buffalo_xl"})
+
+    assert settings.model_name == "buffalo_xl"
 
 
-def test_blank_model_pack_falls_back_to_the_default() -> None:
-    assert FaceSettings.from_env({"FACES_MODEL_NAME": "  "}).model_name == MODEL_NAME_DEFAULT
+def test_blank_model_name_falls_back_to_the_default() -> None:
+    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "  "})
+
+    assert settings.model_name == "buffalo_l"
 
 
 def test_fingerprint_is_stable_for_identical_settings() -> None:

@@ -23,6 +23,7 @@ from app.config import (
     CLUSTER_MIN_PHOTOS,
     CLUSTER_MIN_SIMILARITY,
     MIN_CLUSTERABLE_FACE_PX,
+    TINY_FACE_PX,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
@@ -43,6 +44,7 @@ def test_health_returns_ok(client) -> None:
         # skip clustering a face that can never be assigned and to detach the
         # ones already attached.
         "minClusterableFacePx": MIN_CLUSTERABLE_FACE_PX,
+        "tinyFacePx": TINY_FACE_PX,
         "weakFacePx": SMALL_FACE_WIDTH,
         "clusterAlgo": CLUSTER_ALGO,
         "clusterCoreSimilarity": CLUSTER_CORE_SIMILARITY,

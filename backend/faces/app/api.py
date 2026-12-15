@@ -19,6 +19,7 @@ from app.config import (
     CLUSTER_MIN_PHOTOS,
     CLUSTER_MIN_SIMILARITY,
     MIN_CLUSTERABLE_FACE_PX,
+    TINY_FACE_PX,
     PREPROCESS_DEFAULT,
     QUALITY_GATE_DEFAULT,
     RECOGNITION_MARGIN,
@@ -203,6 +204,7 @@ def health(request: Request) -> dict[str, Any]:
             "minClusterableFacePx": getattr(
                 _settings(request), "min_clusterable_face_px", MIN_CLUSTERABLE_FACE_PX
             ),
+            "tinyFacePx": TINY_FACE_PX,
             "weakFacePx": SMALL_FACE_WIDTH,
             "clusterAlgo": getattr(_settings(request), "cluster_algo", CLUSTER_ALGO),
             "clusterCoreSimilarity": CLUSTER_CORE_SIMILARITY,

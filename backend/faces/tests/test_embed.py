@@ -90,13 +90,11 @@ def test_analyze_rejects_a_crop_face_that_is_not_the_detected_face(image) -> Non
 
     The refined embedding is only accepted when the face found in the crop sits
     where the original detection was; otherwise the neighbouring face's vector
-    would be stored and two different people would be merged. Both the standard
-    and fallback upscale passes must reject the neighbour.
+    would be stored and two different people would be merged.
     """
     detected = StubFace((10.0, 10.0, 40.0, 50.0), [1.0, 0.0, 0.0])
     neighbour = StubFace((500.0, 500.0, 560.0, 580.0), [0.0, 1.0, 0.0])
-    # Three get() calls: main detection, first upscale pass, fallback upscale pass.
-    analysis = SequencedAnalysis([[detected], [neighbour], [neighbour]])
+    analysis = SequencedAnalysis([[detected], [neighbour]])
     engine = FaceEngine()
     engine.ensure_loaded = lambda: analysis  # type: ignore[method-assign]
 
@@ -107,9 +105,15 @@ def test_analyze_rejects_a_crop_face_that_is_not_the_detected_face(image) -> Non
 
 
 def test_analyze_uses_the_refined_embedding_when_the_crop_face_matches(image) -> None:
-    """The face found in the crop overlaps the detection: its vector wins."""
+    """The face found in the crop overlaps the detection: its vector wins.
+
+    The refined box is the expected position of the upscaled detection: the
+    crop is upscaled to ``SMALL_FACE_WIDTH`` px wide, so the expected box is
+    the detection box scaled by ``SMALL_FACE_WIDTH / detection_width`` and
+    offset by the crop's top-left corner inside the frame.
+    """
     detected = StubFace((10.0, 10.0, 40.0, 50.0), [1.0, 0.0, 0.0])
-    refined = StubFace((53.0, 53.0, 213.0, 267.0), [0.0, 0.0, 1.0])
+    refined = StubFace((32.0, 32.0, 128.0, 160.0), [0.0, 0.0, 1.0])
     analysis = SequencedAnalysis([[detected], [refined]], recognition_embedding=[0.0, 0.0, 1.0])
     engine = FaceEngine()
     engine.ensure_loaded = lambda: analysis  # type: ignore[method-assign]

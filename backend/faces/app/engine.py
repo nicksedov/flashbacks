@@ -33,6 +33,7 @@ from app.config import (
     CUDA_PROVIDERS,
     EMBEDDING_DIM,
     MIN_CLUSTERABLE_FACE_PX,
+    TINY_FACE_PX,
     QUALITY_ANCHOR_FLOOR,
     QUALITY_ROLL_SQUASH_DEG,
     QUALITY_SHARPNESS_REFERENCE,
@@ -40,15 +41,13 @@ from app.config import (
     QUALITY_WEIGHT_POSE,
     QUALITY_WEIGHT_SHARPNESS,
     QUALITY_YAW_SQUASH_DEG,
+    MODEL_NAME_DEFAULT,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     MODEL_NAME_DEFAULT,
     SMALL_FACE_WIDTH,
-    UPSCALE_FALLBACK_PADDING,
-    UPSCALE_FALLBACK_TARGET_WIDTH,
     UPSCALE_MIN_IOU,
     UPSCALE_PADDING,
-    UPSCALE_TARGET_WIDTH,
     FaceSettings,
     ProviderSelection,
     available_providers,
@@ -405,15 +404,32 @@ class FaceEngine:
     def _describe_faces(
         self, img: np.ndarray, faces: list[Any], analysis: Any
     ) -> list[dict[str, Any]]:
-        """Return box, confidence and (refined) embedding for every detection."""
+        """Return box, confidence and (refined) embedding for every detection.
+
+        Detections whose smaller bounding-box side is at or below
+        ``TINY_FACE_PX`` are excluded entirely: they carry no reliable identity
+        signal (measured 79% recognition failure at 20-23 px on the production
+        gallery) and are never returned to core.
+        """
+        # Filter out tiny faces before any processing.
+        kept_faces = []
+        for face in faces:
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            width, height = x2 - x1, y2 - y1
+            if min(width, height) > TINY_FACE_PX:
+                kept_faces.append(face)
+
+        if not kept_faces:
+            return []
+
         descriptions = [
-            self._box_description(face, self._aligned_crop(img, face)) for face in faces
+            self._box_description(face, self._aligned_crop(img, face)) for face in kept_faces
         ]
 
         # Collect the refined small-face crops first: the recognizer can then be
         # called once per chunk instead of once per face.
         refinements: list[tuple[int, np.ndarray, Any]] = []
-        for index, face in enumerate(faces):
+        for index, face in enumerate(kept_faces):
             x1, y1, x2, y2 = (float(v) for v in face.bbox)
             if x2 - x1 >= SMALL_FACE_WIDTH:
                 continue
@@ -450,11 +466,25 @@ class FaceEngine:
         are measurable code rather than library internals. ``flip-tta``
         additionally embeds the horizontal mirror of each crop and keeps the
         L2-normalized mean of the two vectors (H2).
+
+        Detections whose smaller bounding-box side is at or below
+        ``TINY_FACE_PX`` are excluded entirely (see :meth:`_describe_faces`).
         """
+        # Filter out tiny faces before any processing.
+        kept_faces = []
+        for face in faces:
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            width, height = x2 - x1, y2 - y1
+            if min(width, height) > TINY_FACE_PX:
+                kept_faces.append(face)
+
+        if not kept_faces:
+            return []
+
         recognizer = analysis.models["recognition"]
         descriptions: list[dict[str, Any]] = []
         crops: list[np.ndarray] = []
-        for face in faces:
+        for face in kept_faces:
             aligned = self._aligned_crop(img, face)
             descriptions.append(self._box_description(face, aligned))
             crops.append(aligned)
@@ -467,7 +497,7 @@ class FaceEngine:
         # upscaled crop is detected (detection-only session) and re-embedded
         # (with the variant's flip rule), never through InsightFace's ``get``.
         refinements: list[tuple[int, np.ndarray, Any]] = []
-        for index, face in enumerate(faces):
+        for index, face in enumerate(kept_faces):
             x1, y1, x2, y2 = (float(v) for v in face.bbox)
             if x2 - x1 >= SMALL_FACE_WIDTH:
                 continue
@@ -647,23 +677,16 @@ class FaceEngine:
     ) -> Optional[tuple[np.ndarray, Any]]:
         """Find the face of an upscaled padded crop that refines one small face.
 
-        Two passes are tried. The first keeps ``UPSCALE_PADDING`` box widths of
-        context and upscales so the face is about ``UPSCALE_TARGET_WIDTH`` pixels
-        wide. When that pass finds no face overlapping the original detection, a
-        more aggressive second pass runs with ``UPSCALE_FALLBACK_PADDING`` and
-        ``UPSCALE_FALLBACK_TARGET_WIDTH`` — a wider crop and stronger zoom that
-        gives very small faces (20-23 px, where only 79% bind to their own person
-        on the production gallery) more real pixels to detect.
-
-        The detection in the crop must overlap the expected position
+        The crop keeps ``UPSCALE_PADDING`` box widths of context — a tight crop
+        starves the detector — and is upscaled so the face is about
+        ``SMALL_FACE_WIDTH`` pixels wide before detection runs on it. The
+        detection in that crop must overlap the expected position
         (``UPSCALE_MIN_IOU``) or the frame embedding is kept. Returns the crop
-        and the matched detection, or ``None`` when neither pass yields a face.
+        and the matched detection, or ``None`` when the crop yields no face.
         """
         x1, y1, x2, y2 = box
         width, height = x2 - x1, y2 - y1
         center_x, center_y = (x1 + x2) / 2, (y1 + y2) / 2
-
-        # First pass: standard padding and target width.
         half = max(width, height) * UPSCALE_PADDING / 2
         left = int(max(0, center_x - half))
         top = int(max(0, center_y - half))
@@ -673,42 +696,16 @@ class FaceEngine:
             return None
 
         crop = Image.fromarray(img[top:bottom, left:right])
-        scale = UPSCALE_TARGET_WIDTH / max(1.0, width)
+        scale = SMALL_FACE_WIDTH / max(1.0, width)
         crop = crop.resize(
             (max(1, int(crop.width * scale)), max(1, int(crop.height * scale))),
             Image.LANCZOS,
         )
         upscaled = np.asarray(crop)
         faces = analysis.get(upscaled)
-
-        expected = (
-            (x1 - left) * scale,
-            (y1 - top) * scale,
-            (x2 - left) * scale,
-            (y2 - top) * scale,
-        )
-        best, best_iou = self._best_overlapping_face(faces, expected)
-        if best is not None and best_iou >= UPSCALE_MIN_IOU:
-            return upscaled, best
-
-        # Second pass: fallback with wider padding and stronger zoom.
-        half = max(width, height) * UPSCALE_FALLBACK_PADDING / 2
-        left = int(max(0, center_x - half))
-        top = int(max(0, center_y - half))
-        right = int(min(img.shape[1], center_x + half))
-        bottom = int(min(img.shape[0], center_y + half))
-        if right <= left or bottom <= top:
+        if not faces:
             return None
 
-        crop = Image.fromarray(img[top:bottom, left:right])
-        scale = UPSCALE_FALLBACK_TARGET_WIDTH / max(1.0, width)
-        crop = crop.resize(
-            (max(1, int(crop.width * scale)), max(1, int(crop.height * scale))),
-            Image.LANCZOS,
-        )
-        upscaled = np.asarray(crop)
-        faces = analysis.get(upscaled)
-
         expected = (
             (x1 - left) * scale,
             (y1 - top) * scale,
@@ -716,10 +713,9 @@ class FaceEngine:
             (y2 - top) * scale,
         )
         best, best_iou = self._best_overlapping_face(faces, expected)
-        if best is not None and best_iou >= UPSCALE_MIN_IOU:
-            return upscaled, best
-
-        return None
+        if best is None or best_iou < UPSCALE_MIN_IOU:
+            return None
+        return upscaled, best
 
     @staticmethod
     def _best_overlapping_face(

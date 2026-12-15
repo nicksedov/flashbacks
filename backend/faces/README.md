@@ -370,7 +370,7 @@ the shipped clustering floor — the recorded two-tier procedure is in
 |---|---|---|
 | `FACES_PORT` | `5173` | HTTP listen port. |
 | `FACES_PROVIDERS` | `cpu` | Ordered ONNX Runtime providers (shorthands or full names); unavailable ones degrade to CPU with a warning. |
-| `FACES_MODEL_NAME` | `buffalo_l` | InsightFace model pack loaded by the engine (`buffalo_l`, `buffalo_l+glint360k`, `buffalo_xl`, ...). Switching packs changes every embedding, so the recognition job re-embeds the whole gallery via the health `configFingerprint`. |
+| `FACES_MODEL_NAME` | `buffalo_l` | InsightFace model pack loaded by the engine (`buffalo_l`, `antelopev2`, `buffalo_m`, `buffalo_s`, ... — must match a pack in the InsightFace model zoo). Switching packs changes every embedding, so the recognition job re-embeds the whole gallery via the health `configFingerprint`. |
 | `FACES_GPU_IDS` | empty (`FACES_GPU_ID`) | Comma-separated CUDA devices that each get their own model session and request slot, e.g. `0,1`. |
 | `FACES_GPU_ID` | `0` | Single CUDA device id used when `FACES_GPU_IDS` is unset. |
 | `FACES_MAX_BATCH` | `16` | Maximum images one `/faces/analyze-batch` request may carry (larger requests are rejected with `422`). |

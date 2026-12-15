@@ -111,7 +111,7 @@ def test_health_reports_the_config_fingerprint(client) -> None:
 
 def test_health_fingerprint_follows_the_model_pack() -> None:
     client = TestClient(
-        create_app(engine=FakeEngine(), settings=FaceSettings(model_name="buffalo_xl"))
+        create_app(engine=FakeEngine(), settings=FaceSettings(model_name="antelopev2"))
     )
 
     body = client.get("/faces/health").json()

@@ -82,8 +82,8 @@ def test_model_pack_defaults_to_buffalo_l() -> None:
 
 
 def test_model_pack_is_configurable() -> None:
-    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "buffalo_xl"})
-    assert settings.model_name == "buffalo_xl"
+    settings = FaceSettings.from_env({"FACES_MODEL_NAME": "antelopev2"})
+    assert settings.model_name == "antelopev2"
 
 
 def test_blank_model_pack_falls_back_to_the_default() -> None:
@@ -102,7 +102,7 @@ def test_fingerprint_changes_with_every_embedding_affecting_setting() -> None:
     base = config_fingerprint(FaceSettings.from_env({}))
 
     variants = [
-        {"FACES_MODEL_NAME": "buffalo_xl"},
+        {"FACES_MODEL_NAME": "antelopev2"},
         {"FACES_PREPROCESS": "flip-tta"},
         {"FACES_MIN_CLUSTERABLE_FACE_PX": "64"},
         {"FACES_QUALITY_GATE": "on"},

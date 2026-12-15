@@ -117,11 +117,12 @@ CLUSTER_ALGOS = ("graph-v1", "graph-v2")
 
 #: InsightFace model pack loaded by the engine, selected with ``FACES_MODEL_NAME``.
 #: ``buffalo_l`` ships the w600k_r50 (ResNet50) recognizer and is the calibrated
-#: default; ``buffalo_l+glint360k`` swaps in the larger Glint360K-trained
-#: recognizer, ``buffalo_xl`` the ResNet200 one. Any pack name InsightFace
-#: accepts is valid — the value is passed through to ``FaceAnalysis(name=...)``.
-#: Switching packs changes every embedding vector: existing stored vectors were
-#: produced by a different model and must be recomputed before clustering.
+#: default used in production; ``antelopev2`` swaps in the larger
+#: Glint360K-trained ResNet100 recognizer. The name must match a pack published
+#: in the InsightFace model zoo (``buffalo_l/m/s/sc``, ``antelopev2``,
+#: ``cheetah_*``, ``raccoon_*``); any other name fails the model download with a
+#: 404. Switching packs changes every embedding vector: existing stored vectors
+#: were produced by a different model and must be recomputed before clustering.
 MODEL_NAME_DEFAULT = "buffalo_l"
 
 #: Embedding-preprocessing variants, selected with ``FACES_PREPROCESS``.

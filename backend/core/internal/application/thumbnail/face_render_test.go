@@ -2,7 +2,12 @@ package thumbnail
 
 import (
 	"bytes"
+	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -227,5 +232,79 @@ func TestRenderFaceThumbnail_IntegrationWithFaces(t *testing.T) {
 	bounds := img.Bounds()
 	if bounds.Dx() != 128 || bounds.Dy() != 128 {
 		t.Fatalf("rendered thumbnail size = %dx%d, want 128x128", bounds.Dx(), bounds.Dy())
+	}
+}
+
+// writeFaceMarkerJPEG writes a white JPEG of raw size w×h carrying the given
+// EXIF orientation and a red rectangle covering the raw-frame face box. The
+// colour makes the cropped region observable: a correctly mapped crop shows
+// red at its centre, while a crop taken at the un-normalized raw coordinates
+// lands on the white background for every transformed orientation.
+func writeFaceMarkerJPEG(t *testing.T, path string, w, h, orientation int, marker image.Rectangle) {
+	t.Helper()
+
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{R: 245, G: 245, B: 245, A: 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, marker, &image.Uniform{C: color.RGBA{R: 220, G: 20, B: 20, A: 255}}, image.Point{}, draw.Src)
+
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatalf("encode jpeg: %v", err)
+	}
+	data := buf.Bytes()
+
+	if orientation >= 1 && orientation <= 8 {
+		app1 := buildExifApp1(orientation)
+		inserted := make([]byte, 0, len(data)+len(app1))
+		inserted = append(inserted, data[:2]...)
+		inserted = append(inserted, app1...)
+		inserted = append(inserted, data[2:]...)
+		data = inserted
+	}
+
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write jpeg: %v", err)
+	}
+}
+
+// TestRenderFaceThumbnail_MapsFaceBoxAcrossOrientations pins every EXIF
+// orientation: the stored face box is expressed in the raw frame, so the crop
+// must follow the same orientation mapping the image itself is rotated with.
+// An off-centre, non-square box keeps every orientation's upright position
+// distinct from the un-normalized raw position.
+func TestRenderFaceThumbnail_MapsFaceBoxAcrossOrientations(t *testing.T) {
+	const (
+		rawWidth  = 400
+		rawHeight = 200
+	)
+	// Raw-frame face box (100×50 at 40,20) and the painted marker around it.
+	boxX, boxY, boxW, boxH := float32(40), float32(20), float32(100), float32(50)
+	marker := image.Rect(30, 10, 150, 80)
+
+	for orientation := 1; orientation <= 8; orientation++ {
+		orientation := orientation
+		t.Run(fmt.Sprintf("orientation %d", orientation), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, fmt.Sprintf("face_o%d.jpg", orientation))
+			writeFaceMarkerJPEG(t, path, rawWidth, rawHeight, orientation, marker)
+
+			data, err := RenderFaceThumbnail(path, boxX, boxY, boxW, boxH, orientation, 128, 90, "jpeg")
+			if err != nil {
+				t.Fatalf("RenderFaceThumbnail failed: %v", err)
+			}
+
+			img, _, err := image.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("failed to decode rendered thumbnail: %v", err)
+			}
+
+			bounds := img.Bounds()
+			center := img.At(bounds.Min.X+bounds.Dx()/2, bounds.Min.Y+bounds.Dy()/2)
+			r, g, b, _ := center.RGBA()
+			r8, g8, b8 := r>>8, g>>8, b>>8
+			if r8 < 150 || g8 > 110 || b8 > 110 {
+				t.Fatalf("orientation %d: thumbnail centre = rgb(%d,%d,%d), want the red face marker", orientation, r8, g8, b8)
+			}
+		})
 	}
 }

@@ -19,6 +19,10 @@ identity SHALL be reconciled into a single person. A face whose best match does
 not clear the calibrated similarity floor and margin SHALL stay unassigned
 (`personId` 0) instead of becoming a person or joining one on a weak match.
 
+The clustering decision itself SHALL rejoin the satellites of one identity
+(`face-clustering-identity-recall`), and the job SHALL request enough nearest
+neighbours per face for that evidence to reach the decision.
+
 <!-- focused-spec:id=face-recognition.face-assigned -->
 #### Scenario: A detected face is assigned to a person
 
@@ -60,6 +64,12 @@ not clear the calibrated similarity floor and margin SHALL stay unassigned
 
 - **WHEN** the job processes photos of two different people whose faces are below the calibrated similarity floor of each other
 - **THEN** their face records reference different people
+
+<!-- focused-spec:id=face-recognition.split-identity-rejoined -->
+#### Scenario: A split identity is rejoined by the clustering decision
+
+- **WHEN** the faces of one identity are spread over one dominant cluster and several satellite clusters whose mutual cross links clear the calibrated support floor, and a clustering pass labels them
+- **THEN** the satellite faces reference the dominant person instead of separate people
 
 ### Requirement: Face size decides whether a face is clustered and assigned
 

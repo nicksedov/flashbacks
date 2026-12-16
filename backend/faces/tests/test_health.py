@@ -22,8 +22,12 @@ from app.config import (
     CLUSTER_MERGE_SUPPORT_SIMILARITY,
     CLUSTER_MIN_PHOTOS,
     CLUSTER_MIN_SIMILARITY,
+    MERGE_EVIDENCE_DEFAULT,
     MIN_CLUSTERABLE_FACE_PX,
     TINY_FACE_PX,
+    OCCLUSION_COVERAGE_FLOOR,
+    OCCLUSION_DEFAULT,
+    OCCLUSION_SMALL_FACE_FLOOR,
     RECOGNITION_MARGIN,
     RECOGNITION_MIN_SIMILARITY,
     SMALL_FACE_WIDTH,
@@ -46,6 +50,9 @@ def test_health_returns_ok(client) -> None:
         "minClusterableFacePx": MIN_CLUSTERABLE_FACE_PX,
         "tinyFacePx": TINY_FACE_PX,
         "weakFacePx": SMALL_FACE_WIDTH,
+        # The occlusion coverage floors per face-size band (design D5/D6).
+        "occlusionCoverageFloor": OCCLUSION_COVERAGE_FLOOR,
+        "occlusionCoverageFloorSmall": OCCLUSION_SMALL_FACE_FLOOR,
         "clusterAlgo": CLUSTER_ALGO,
         "clusterCoreSimilarity": CLUSTER_CORE_SIMILARITY,
         "clusterCoreNeighbours": CLUSTER_CORE_NEIGHBOURS,
@@ -55,6 +62,7 @@ def test_health_returns_ok(client) -> None:
         "clusterMergeSupportSimilarity": CLUSTER_MERGE_SUPPORT_SIMILARITY,
         "clusterCandidatesPerPhoto": CLUSTER_CANDIDATES_PER_PHOTO,
         "clusterMinPhotos": CLUSTER_MIN_PHOTOS,
+        "clusterMergeEvidence": MERGE_EVIDENCE_DEFAULT,
     }
 
 

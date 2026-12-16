@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 
 from app.config import (
+    MERGE_EVIDENCE_DEFAULT,
+    MERGE_EVIDENCE_VARIANTS,
     MODEL_NAME_DEFAULT,
     PREPROCESS_DEFAULT,
     PREPROCESS_VARIANTS,
@@ -54,6 +56,33 @@ def test_unknown_quality_gate_falls_back_with_warning(caplog) -> None:
 
     assert settings.quality_gate == "off"
     assert any("FACES_QUALITY_GATE" in record.message for record in caplog.records)
+
+
+def test_merge_evidence_defaults_to_strongest_mutual_link() -> None:
+    """The widened merge rule ships as the default (design D3)."""
+    settings = FaceSettings.from_env({})
+
+    assert (
+        settings.cluster_merge_evidence
+        == MERGE_EVIDENCE_DEFAULT
+        == "strongest-mutual-link"
+    )
+
+
+def test_merge_evidence_is_configurable() -> None:
+    """``medoid`` restores the pre-change gate without a code change."""
+    settings = FaceSettings.from_env({"FACES_CLUSTER_MERGE_EVIDENCE": "medoid"})
+
+    assert settings.cluster_merge_evidence == "medoid"
+    assert set(MERGE_EVIDENCE_VARIANTS) == {"medoid", "strongest-mutual-link"}
+
+
+def test_unknown_merge_evidence_falls_back_with_warning(caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger="faces.config"):
+        settings = FaceSettings.from_env({"FACES_CLUSTER_MERGE_EVIDENCE": "maybe"})
+
+    assert settings.cluster_merge_evidence == MERGE_EVIDENCE_DEFAULT
+    assert any("FACES_CLUSTER_MERGE_EVIDENCE" in record.message for record in caplog.records)
 
 
 def test_preprocessing_version_per_variant_is_distinct() -> None:

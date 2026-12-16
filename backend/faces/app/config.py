@@ -21,6 +21,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 logger = logging.getLogger("faces.config")
@@ -193,8 +194,20 @@ CLUSTER_CORE_NEIGHBOURS = 3
 #: on top, so an ambiguous match stays unassigned.
 CLUSTER_ASSIGN_SIMILARITY = 0.30
 
-#: ``graph-v2``: medoid similarity two components need before the merge stage
-#: joins them.
+#: Merge-evidence rule of the ``graph-v2`` merge stage, selected with
+#: ``FACES_CLUSTER_MERGE_EVIDENCE``. ``strongest-mutual-link`` (the shipped
+#: default) decides a merge on the strongest *mutual* cross-component link
+#: clearing ``CLUSTER_MERGE_SIMILARITY``, so a satellite whose medoid pair is
+#: weak still joins its person; ``medoid`` restores the pre-change behaviour
+#: where only links touching the two components' medoids count. Setting the
+#: value back to ``medoid`` reverts the widened rule without a code change.
+MERGE_EVIDENCE_VARIANTS = ("medoid", "strongest-mutual-link")
+MERGE_EVIDENCE_DEFAULT = "strongest-mutual-link"
+
+#: ``graph-v2``: similarity the strongest merge evidence of two components must
+#: clear before the merge stage joins them — the medoid similarity under the
+#: ``medoid`` rule, the strongest mutual cross link under the
+#: ``strongest-mutual-link`` rule.
 CLUSTER_MERGE_SIMILARITY = 0.50
 
 #: ``graph-v2``: number of mutual, photo-distinct cross-component pairs that must
@@ -211,6 +224,54 @@ CLUSTER_CANDIDATES_PER_PHOTO = 2
 #: ``graph-v2``: distinct photos a person must span. A cluster made of one
 #: photo's burst is not a person.
 CLUSTER_MIN_PHOTOS = 2
+
+#: Occlusion coverage selector, ``FACES_OCCLUSION_MODE``. ``off`` (the shipped
+#: default) never loads the occlusion model and leaves the analysis path
+#: untouched; ``score`` computes an optional ``occlusion`` coverage value for
+#: every analyzed face without dropping any face; ``filter`` scores faces on the
+#: detection-only path before recognition and omits faces whose coverage meets
+#: the size-band floor, so they never reach the recognizer or core.
+OCCLUSION_MODES = ("off", "score", "filter")
+OCCLUSION_DEFAULT = "off"
+
+#: Share of the canonical face oval covered by an occluder at which a face is
+#: *strongly occluded* (design D1/D2). ``filter`` mode drops full-size faces at
+#: or above this floor unless a stricter calibrated floor is configured.
+OCCLUSION_COVERAGE_FLOOR = 0.50
+
+#: Calibrated coverage floor for small faces (below ``SMALL_FACE_WIDTH``): a
+#: small aligned crop carries fewer real pixels, so the occlusion estimate is
+#: noisier and the floor is looser than the full-size one. Re-fitted from the
+#: gallery calibration report (``tools/occlusion_calibration.py gallery``,
+#: recorded in docs/faces/occlusion-prefilter.md) before ``filter`` is enabled.
+OCCLUSION_SMALL_FACE_FLOOR = 0.60
+
+#: Packaged occlusion model artifact: the pinned ONNX export of the adopted
+#: open-weights FaceOcc visible-face segmentation checkpoint shipped with the
+#: service (design D3/D5). ``FACES_OCCLUSION_MODEL_PATH`` overrides the
+#: location; the version, source, license and checksum are recorded here so a
+#: misconfigured enablement fails fast at startup instead of silently dropping
+#: faces.
+OCCLUSION_MODEL_VERSION = "faceocc_v1"
+OCCLUSION_MODEL_SHA256 = "46e8af58a7e544d95e276f08bb696f5b6387a44fd9b2abdd88d9f1b7cec9fbba"
+#: Upstream source repository and pinned revision of the adopted weights
+#: (FaceOcc v1.0.0, SafeTensors SHA-256 5d6d27a9cb221692425840a80eb4efc07e6245670b233e2eb618e83fd9b7caf6).
+OCCLUSION_MODEL_SOURCE = "https://huggingface.co/mertakin/FaceOcc (FaceOcc v1.0.0)"
+#: Software license of the adopted weights (MIT, with upstream attribution).
+OCCLUSION_MODEL_LICENSE = "MIT"
+
+#: Default location of the packaged artifact, relative to the service package.
+_OCCLUSION_MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
+
+
+def occlusion_model_path(environ: Optional[Mapping[str, str]] = None) -> Path:
+    """Return the configured occlusion artifact path (env override or default)."""
+    source: Mapping[str, str] = os.environ if environ is None else environ
+    override = source.get("FACES_OCCLUSION_MODEL_PATH", "").strip()
+    if override:
+        return Path(override)
+    return _OCCLUSION_MODEL_DIR / f"{OCCLUSION_MODEL_VERSION}.onnx"
+
 
 #: The always-available provider every host runs on.
 CPU_PROVIDER = "CPUExecutionProvider"
@@ -265,8 +326,14 @@ class FaceSettings:
     max_concurrency: int = 1
     #: Labelling algorithm revision: ``graph-v1`` or ``graph-v2``.
     cluster_algo: str = CLUSTER_ALGO
+    #: ``graph-v2`` merge-evidence rule: ``medoid`` or
+    #: ``strongest-mutual-link`` (the shipped default).
+    cluster_merge_evidence: str = MERGE_EVIDENCE_DEFAULT
     #: Embedding-preprocessing variant: one of ``PREPROCESS_VARIANTS``.
     preprocess: str = PREPROCESS_DEFAULT
+    #: Occlusion coverage selector: ``off``, ``score`` or ``filter``.
+    #: ``off`` (the shipped default) never loads the occlusion model.
+    occlusion_mode: str = OCCLUSION_DEFAULT
     #: Quality gating of clustering: ``off`` (labels never depend on quality
     #: scores) or ``on`` (below-floor faces cannot found, anchor or merge).
     quality_gate: str = QUALITY_GATE_DEFAULT
@@ -300,8 +367,17 @@ class FaceSettings:
             cluster_algo=_env_choice(
                 source, "FACES_CLUSTER_ALGO", CLUSTER_ALGO, CLUSTER_ALGOS
             ),
+            cluster_merge_evidence=_env_choice(
+                source,
+                "FACES_CLUSTER_MERGE_EVIDENCE",
+                MERGE_EVIDENCE_DEFAULT,
+                MERGE_EVIDENCE_VARIANTS,
+            ),
             preprocess=_env_choice(
                 source, "FACES_PREPROCESS", PREPROCESS_DEFAULT, PREPROCESS_VARIANTS
+            ),
+            occlusion_mode=_env_choice(
+                source, "FACES_OCCLUSION_MODE", OCCLUSION_DEFAULT, OCCLUSION_MODES
             ),
             quality_gate=_env_choice(
                 source,

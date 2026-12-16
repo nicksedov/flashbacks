@@ -1485,3 +1485,80 @@ scopes:
       evidence:
         - vitest::webapp/src/components/tabs/ExifTab.test.tsx::ExifTab destructive confirmation (design-system.destructive-confirmation) > renders the shared delete confirmation contract with actions disabled while in flight
         - vitest::webapp/src/components/tabs/GalleryTab.test.tsx::GalleryTab destructive confirmation (design-system.destructive-confirmation) > renders the shared single-delete confirmation and disables actions in flight
+    # ── face-occlusion-prefilter (change) ─────────────────────────────────────
+    face-occlusion.clean-face-coverage:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_scorer_extremes
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_score_mode_attaches_coverage_to_every_face
+    face-occlusion.half-oval-strongly-occluded:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_coverage_of_a_half_occluder_is_half
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_full_size_boundary_is_strict
+    face-occlusion.open-weights-artifact:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_occlusion.py::test_model_constants_are_recorded
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_validate_artifact_accepts_a_matching_checksum
+    face-occlusion.packaged-offline-model:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_validate_artifact_accepts_a_matching_checksum
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_validate_artifact_rejects_a_mismatched_checksum
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_validate_artifact_rejects_a_missing_file
+    face-occlusion.export-parity:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_preprocess_is_deterministic
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_occlusion_probability_is_one_minus_visible
+    face-occlusion.artifact-ships-with-attribution:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_occlusion.py::test_model_constants_are_recorded
+    face-occlusion.synthetic-ladder-coverage:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_synth.py::test_coverage_sweep_spans_the_ladder
+        - facespytest::backend/faces/tests/test_occlusion_synth.py::test_every_kind_and_region_appears
+    face-occlusion.synthetic-ladder-deterministic:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_synth.py::test_same_seed_reproduces_the_same_ladder
+        - facespytest::backend/faces/tests/test_occlusion_synth.py::test_different_seeds_diverge
+    face-occlusion.calibration-size-bands:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_calibration.py::test_band_metrics_reports_both_bands_separately
+        - facespytest::backend/faces/tests/test_occlusion_calibration.py::test_synthetic_report_has_both_bands_and_deterministic_output
+    face-occlusion.calibration-hard-negatives:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_calibration.py::test_hard_negatives_are_accounted
+        - facespytest::backend/faces/tests/test_occlusion_calibration.py::test_gallery_manifest_hard_negative_included
+    face-occlusion.calibration-recorded-floors:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_occlusion.py::test_coverage_floors_are_in_range
+        - facespytest::backend/faces/tests/test_config_occlusion.py::test_small_face_floor_is_at_least_the_full_size_floor
+    face-analysis.occlusion-default-off:
+      evidence:
+        - facespytest::backend/faces/tests/test_config_occlusion.py::test_default_mode_is_off
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_off_mode_loads_no_occlusion_session
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_off_mode_response_carries_no_occlusion_score
+    face-analysis.occlusion-score-mode:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_score_mode_attaches_coverage_to_every_face
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_score_mode_response_carries_occlusion
+    face-analysis.occlusion-filter-drops-face:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_drops_an_occluded_face
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_embed_returns_empty_for_a_filtered_face
+    face-analysis.occlusion-filter-keeps-face:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_keeps_a_clean_face_with_embedding
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_filter_mode_response_carries_occlusion_for_kept_faces
+    face-analysis.occlusion-filter-full-size-floor:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_full_size_boundary_is_strict
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_small_face_uses_the_small_floor
+    face-analysis.occlusion-filter-batch:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_filter_mode_batch_filters_per_image
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_batch_response_carries_occlusion_per_entry
+    face-analysis.occlusion-health-mode:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_health_reports_the_occlusion_mode
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_health_reports_the_model_identity_when_configured
+    face-analysis.occlusion-health-floors:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_health_reports_the_coverage_floors

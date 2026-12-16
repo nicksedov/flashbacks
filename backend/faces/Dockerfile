@@ -48,6 +48,10 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY app ./app
+# The adopted open-weights occlusion model artifact and its license/attribution
+# ship with the image (design D3/D5); the service loads them only when
+# FACES_OCCLUSION_MODE is not ``off``.
+COPY models ./models
 
 # pyproject.toml depends on CPU onnxruntime; replace it with the wheel built for
 # CUDA 13 / cuDNN 9 so the two runtimes cannot be mixed in one environment.
@@ -93,6 +97,10 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY app ./app
+# The adopted open-weights occlusion model artifact and its license/attribution
+# ship with the image (design D3/D5); the service loads them only when
+# FACES_OCCLUSION_MODE is not ``off``.
+COPY models ./models
 
 RUN pip install --no-cache-dir . \
     && mkdir -p /home/app/.insightface \

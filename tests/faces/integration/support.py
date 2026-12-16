@@ -22,9 +22,26 @@ EMBEDDING_DIMENSION = 512
 FACES_DIR = "faces"
 POLITICIANS = f"{FACES_DIR}/politicians"
 SCIENTISTS = f"{FACES_DIR}/scientists"
+OCCLUDED = f"{FACES_DIR}/occluded"
 
 #: Control image from the shared dataset that must not contain any face.
 NO_FACE_IMAGE = "image/light-bulb.jpg"
+
+#: Photos whose face is visibly occluded (sunglasses/mask-like bands). Used by
+#: the occlusion integration tests; the service must run with
+#: ``FACES_OCCLUSION_MODE=score`` (or ``filter``) for them to be scored.
+OCCLUDED_PHOTOS: tuple[str, ...] = (
+    f"{OCCLUDED}/occluded-face-1.jpg",
+    f"{OCCLUDED}/occluded-face-2.jpg",
+)
+
+#: Occluded photos whose face SCRFD still detects at the default confidence
+#: floor. ``occluded-face-1.jpg`` hides the face behind a coat collar and
+#: glasses — the detector legitimately finds nothing there, so the occlusion
+#: tests only assert the scoring contract on the photos it does detect.
+OCCLUDED_DETECTED_PHOTOS: tuple[str, ...] = (
+    f"{OCCLUDED}/occluded-face-2.jpg",
+)
 
 # Leaned-on defaults. They are deliberately conservative: the suite must catch
 # real regressions (a person no longer recognised) without failing on JPEG
@@ -265,6 +282,16 @@ class FacesService:
             "minClusterSize": min_cluster_size,
         }
         return list(self._call("POST", "/cluster", payload).json().get("labels", []))
+
+    def analyze(self, image: str) -> list[dict]:
+        """``POST /faces/analyze`` — detected faces with box, embedding and occlusion."""
+        return list(self._call("POST", "/analyze", {"image": image}).json().get("faces", []))
+
+    def analyze_file(self, rel_path: str) -> list[dict]:
+        """``POST /faces/analyze`` for a dataset photo (not cached: the occlusion
+        value depends on the service's ``FACES_OCCLUSION_MODE``, which can change
+        between runs)."""
+        return self.analyze(self.image(rel_path))
 
     # ── dataset-aware helpers (cached) ───────────────────────────────────────
 

@@ -21,6 +21,9 @@ from app.config import (
     CLUSTER_MIN_SIMILARITY,
     MIN_CLUSTERABLE_FACE_PX,
     TINY_FACE_PX,
+    OCCLUSION_COVERAGE_FLOOR,
+    OCCLUSION_DEFAULT,
+    OCCLUSION_SMALL_FACE_FLOOR,
     PREPROCESS_DEFAULT,
     QUALITY_GATE_DEFAULT,
     RECOGNITION_MARGIN,
@@ -59,6 +62,12 @@ class AnalyzedFace(BaseModel):
     #: Composite quality score in [0, 1] (design D3). Optional so a caller that
     #: predates the field keeps validating.
     quality: Optional[float] = None
+    #: Occlusion coverage in [0, 1]: the share of the canonical face oval
+    #: covered by an occluder (design D5). Present only when the occlusion mode
+    #: is ``score`` or ``filter``; omitted (``None``) when the mode is ``off``
+    #: or the field was not computed, so a caller that predates it keeps
+    #: validating.
+    occlusion: Optional[float] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -183,6 +192,7 @@ def health(request: Request) -> dict[str, Any]:
     selection = engine.provider_selection() if hasattr(engine, "provider_selection") else None
     settings = _settings(request)
     preprocess = getattr(settings, "preprocess", PREPROCESS_DEFAULT)
+    occlusion_mode = getattr(settings, "occlusion_mode", OCCLUSION_DEFAULT)
     payload: dict[str, Any] = {
         "status": "ok",
         # The active embedding-preprocessing variant and its cache identity, so
@@ -190,6 +200,9 @@ def health(request: Request) -> dict[str, Any]:
         "preprocess": preprocess,
         "preprocessingVersion": preprocessing_version(preprocess),
         "qualityGate": getattr(settings, "quality_gate", QUALITY_GATE_DEFAULT),
+        # The active occlusion mode, so an operator can confirm the occlusion
+        # configuration (design D5).
+        "occlusionMode": occlusion_mode,
         # Deterministic fingerprint of the embedding-affecting configuration:
         # the recognition job compares it across passes and invalidates the
         # gallery automatically when it changes.
@@ -207,6 +220,10 @@ def health(request: Request) -> dict[str, Any]:
             ),
             "tinyFacePx": TINY_FACE_PX,
             "weakFacePx": SMALL_FACE_WIDTH,
+            # Occlusion coverage floors per face-size band: the full-size floor
+            # and the calibrated small-face floor (design D5/D6).
+            "occlusionCoverageFloor": OCCLUSION_COVERAGE_FLOOR,
+            "occlusionCoverageFloorSmall": OCCLUSION_SMALL_FACE_FLOOR,
             "clusterAlgo": getattr(_settings(request), "cluster_algo", CLUSTER_ALGO),
             "clusterMergeEvidence": getattr(
                 _settings(request), "cluster_merge_evidence", MERGE_EVIDENCE_DEFAULT
@@ -224,6 +241,9 @@ def health(request: Request) -> dict[str, Any]:
     if selection is not None:
         payload["activeProvider"] = selection.active_provider
         payload["requestedProviders"] = selection.requested_providers
+    occlusion_info = engine.occlusion_info() if hasattr(engine, "occlusion_info") else None
+    if occlusion_info is not None:
+        payload["occlusionModel"] = occlusion_info
     devices = engine.device_info() if hasattr(engine, "device_info") else []
     if devices:
         payload["devices"] = devices

@@ -198,6 +198,34 @@ components:
             means quality scores never change labels; `on` means a face below
             the quality floor may join a person but cannot found one, anchor a
             leftover or support a merge.
+        occlusionMode:
+          type: string
+          enum:
+            - "off"
+            - "score"
+            - "filter"
+          description: |
+            Active occlusion behaviour (`FACES_OCCLUSION_MODE`). `off` (default)
+            never loads the occlusion model and leaves analysis unchanged;
+            `score` computes an optional `occlusion` coverage for every analyzed
+            face; `filter` drops strongly occluded faces before recognition.
+        occlusionModel:
+          type: object
+          description: |
+            Identity of the packaged occlusion model artifact (an ONNX export of
+            the adopted open-weights FaceOcc checkpoint), present only when the
+            occlusion mode is enabled (`score` or `filter`).
+          properties:
+            version:
+              type: string
+            sha256:
+              type: string
+            source:
+              type: string
+              description: Upstream source repository and pinned revision.
+            license:
+              type: string
+              description: Software license of the adopted weights (MIT).
         configFingerprint:
           type: string
           description: |
@@ -262,6 +290,19 @@ components:
                 Size from which a face is a full participant. Below it a face is
                 *weak*: it may join a person but cannot found one, and it never
                 becomes a person exemplar or a cover (96, i.e. `SMALL_FACE_WIDTH`).
+            occlusionCoverageFloor:
+              type: number
+              description: |
+                Full-size (`>= weakFacePx`) occlusion coverage floor: a face whose
+                coverage meets it is dropped in `filter` mode. The 0.50
+                strong-occlusion definition unless a stricter calibrated floor is
+                configured (`OCCLUSION_COVERAGE_FLOOR`).
+            occlusionCoverageFloorSmall:
+              type: number
+              description: |
+                Small-face (`< weakFacePx`) occlusion coverage floor, calibrated
+                on the gallery and looser than the full-size floor
+                (`OCCLUSION_SMALL_FACE_FLOOR`).
             clusterAlgo:
               type: string
               enum:
@@ -343,6 +384,18 @@ components:
                 detection confidence. Deterministic for one input; never mixed
                 into the embedding. Present on every analyzed face; absent only
                 from callers that predate the field.
+            occlusion:
+              type:
+                - number
+                - "null"
+              minimum: 0
+              maximum: 1
+              description: |
+                Occlusion coverage in [0, 1]: the share of the canonical face
+                oval the adopted FaceOcc model predicts not visible, on the
+                256x256 aligned canvas. Present only when the occlusion mode is
+                `score` or `filter` (`FACES_OCCLUSION_MODE`); null/absent when
+                the mode is `off` or the field was not computed.
 
     AnalyzeRequest:
       type: object

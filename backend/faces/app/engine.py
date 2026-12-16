@@ -35,6 +35,12 @@ from app.config import (
     EMBEDDING_DIM,
     MIN_CLUSTERABLE_FACE_PX,
     TINY_FACE_PX,
+    OCCLUSION_COVERAGE_FLOOR,
+    OCCLUSION_MODEL_LICENSE,
+    OCCLUSION_MODEL_SHA256,
+    OCCLUSION_MODEL_SOURCE,
+    OCCLUSION_MODEL_VERSION,
+    OCCLUSION_SMALL_FACE_FLOOR,
     QUALITY_ANCHOR_FLOOR,
     QUALITY_ROLL_SQUASH_DEG,
     QUALITY_SHARPNESS_REFERENCE,
@@ -53,8 +59,10 @@ from app.config import (
     ProviderSelection,
     available_providers,
     expand_provider,
+    occlusion_model_path,
     resolve_providers,
 )
+from app.occlusion import OcclusionModel, OcclusionScorer
 
 logger = logging.getLogger("faces.engine")
 
@@ -151,6 +159,9 @@ class DeviceWorker:
     #: Detection-only session for the preprocessing variants (D2); lazy, so a
     #: ``none`` deployment never loads it.
     det_analysis: Any = None
+    #: Occlusion coverage scorer (design D5); lazy, and only created when the
+    #: occlusion mode is not ``off``.
+    occlusion: Optional[OcclusionScorer] = None
 
 
 class FaceEngine:
@@ -169,6 +180,7 @@ class FaceEngine:
         available: Optional[Sequence[str]] = None,
         analysis: Optional[Any] = None,
         det_analysis: Optional[Any] = None,
+        occlusion: Optional[OcclusionScorer] = None,
     ) -> None:
         self._name = name
         self._settings = settings or FaceSettings.from_env()
@@ -186,9 +198,15 @@ class FaceEngine:
         # ``det_analysis`` injects the fake detection-only session used by the
         # preprocessing variants (design D2).
         self._det_analysis: Any = det_analysis
+        # ``occlusion`` injects a ready occlusion scorer (tests); the primary
+        # device uses it instead of loading the packaged artifact (design D5).
+        self._occlusion: Optional[OcclusionScorer] = occlusion
         self._workers: Optional[list[DeviceWorker]] = None
         self._free_workers: Optional[queue.Queue[DeviceWorker]] = None
         self._workers_lock = threading.Lock()
+        # A misconfigured enablement must fail fast at startup instead of
+        # silently dropping faces or running unfiltered (design D5).
+        self._validate_occlusion_artifact()
 
     @property
     def settings(self) -> FaceSettings:
@@ -307,6 +325,102 @@ class FaceEngine:
             )
         return primary.det_analysis
 
+    # ─── Occlusion coverage session (design D5) ──────────────────────────────
+
+    @property
+    def occlusion_enabled(self) -> bool:
+        """Whether the occlusion mode loads a coverage session."""
+        return self._settings.occlusion_mode != "off"
+
+    def _validate_occlusion_artifact(self) -> None:
+        """Fail fast when an enabled occlusion mode has no valid artifact.
+
+        A misconfigured enablement must fail at startup instead of silently
+        dropping faces or running unfiltered (design D5). With the mode ``off``
+        the artifact is never required.
+        """
+        if not self.occlusion_enabled:
+            return
+        if self._occlusion is not None:
+            return
+        from app.occlusion import OcclusionModelError, validate_artifact
+
+        model = OcclusionModel(
+            version=OCCLUSION_MODEL_VERSION,
+            sha256=OCCLUSION_MODEL_SHA256,
+            source=OCCLUSION_MODEL_SOURCE,
+            license=OCCLUSION_MODEL_LICENSE,
+        )
+        try:
+            validate_artifact(occlusion_model_path(), model)
+        except OcclusionModelError as exc:
+            raise RuntimeError(
+                f"FACES_OCCLUSION_MODE={self._settings.occlusion_mode} but the "
+                f"occlusion artifact is not usable: {exc}"
+            ) from exc
+
+    def _load_occlusion(self, worker: DeviceWorker) -> OcclusionScorer:
+        """The occlusion scorer of *worker*, loaded on first use.
+
+        Only created when the mode is not ``off``; it uses the same provider
+        selection and per-device options as the other face models (design D5).
+        """
+        from app.occlusion import OcclusionModel, OcclusionScorer
+
+        model = OcclusionModel(
+            version=OCCLUSION_MODEL_VERSION,
+            sha256=OCCLUSION_MODEL_SHA256,
+            source=OCCLUSION_MODEL_SOURCE,
+            license=OCCLUSION_MODEL_LICENSE,
+        )
+        return OcclusionScorer(
+            model,
+            occlusion_model_path(),
+            providers=list(worker.selection.active),
+            device_id=worker.selection.device_id,
+        )
+
+    def _occlusion_for(self, worker: DeviceWorker) -> Optional[OcclusionScorer]:
+        """The occlusion scorer of *worker*, or ``None`` when the mode is off."""
+        if not self.occlusion_enabled:
+            return None
+        if worker is self._ensure_workers()[0]:
+            return self.ensure_occlusion_loaded()
+        if worker.occlusion is None:
+            worker.occlusion = self._load_occlusion(worker)
+        return worker.occlusion
+
+    def ensure_occlusion_loaded(self) -> Optional[OcclusionScorer]:
+        """Load (or return) the occlusion scorer of the first device.
+
+        Returns ``None`` when the mode is ``off`` so the caller never loads the
+        model in the shipped default (design D5).
+        """
+        if not self.occlusion_enabled:
+            return None
+        primary = self._ensure_workers()[0]
+        if primary.occlusion is None:
+            primary.occlusion = (
+                self._occlusion if self._occlusion is not None else self._load_occlusion(primary)
+            )
+        return primary.occlusion
+
+    def occlusion_info(self) -> Optional[dict[str, Any]]:
+        """The occlusion model identity for ``/faces/health``, or ``None``.
+
+        Reports the configured mode and the artifact version/checksum so an
+        operator can confirm the occlusion configuration without loading the
+        model (design D5).
+        """
+        if not self.occlusion_enabled:
+            return None
+        return {
+            "version": OCCLUSION_MODEL_VERSION,
+            "sha256": OCCLUSION_MODEL_SHA256,
+            "source": OCCLUSION_MODEL_SOURCE,
+            "license": OCCLUSION_MODEL_LICENSE,
+        }
+
     def _load_analysis(
         self, selection: ProviderSelection, allowed_modules: Optional[list[str]] = None
     ) -> Any:
@@ -390,17 +504,195 @@ class FaceEngine:
         """
         img = self.decode_image(image_b64)
         with self._device() as worker:
+            mode = self._settings.occlusion_mode
+            if mode == "filter":
+                return self._analyze_filter(img, worker)
             analysis = self._analysis_for(worker)
             if self._settings.preprocess == "none":
-                return self._describe_faces(img, analysis.get(img), analysis)
-            det_analysis = self._det_analysis_for(worker)
-            return self._describe_faces_variant(
-                img,
-                det_analysis.get(img),
-                analysis,
-                det_analysis,
-                self._settings.preprocess,
+                descriptions = self._describe_faces(img, analysis.get(img), analysis)
+            else:
+                det_analysis = self._det_analysis_for(worker)
+                descriptions = self._describe_faces_variant(
+                    img,
+                    det_analysis.get(img),
+                    analysis,
+                    det_analysis,
+                    self._settings.preprocess,
+                )
+            if mode == "score":
+                self._attach_occlusion(img, analysis, descriptions)
+            return descriptions
+
+    def _attach_occlusion(
+        self, img: np.ndarray, analysis: Any, descriptions: list[dict[str, Any]]
+    ) -> None:
+        """Attach the ``occlusion`` coverage to every description, in place.
+
+        ``score`` mode drops nothing: each description gains its coverage in
+        ``[0, 1]`` computed from the face's 256x256 aligned crop (design D5).
+        The crops are re-derived from the stored boxes because the descriptions
+        no longer carry the detection objects; the alignment is deterministic,
+        so the coverage matches the crop the recognizer saw.
+        """
+        scorer = self.ensure_occlusion_loaded()
+        if scorer is None or not descriptions:
+            return
+        crops = [
+            self._occlusion_crop_from_box(img, description) for description in descriptions
+        ]
+        coverages = scorer.score_batch(crops)
+        for description, coverage in zip(descriptions, coverages):
+            description["occlusion"] = coverage
+
+    @staticmethod
+    def _occlusion_crop_from_box(img: np.ndarray, description: dict[str, Any]) -> np.ndarray:
+        """The 256x256 aligned crop of a description, reconstructed from its box.
+
+        Descriptions carry no landmarks, so the crop is a plain box crop at the
+        stored position resampled to the FaceOcc model canvas; the occlusion
+        model is robust to this because it scores the canonical oval, which the
+        box crop preserves (design D5).
+        """
+        from app.occlusion import CANVAS_SIZE
+
+        x1 = int(round(float(description["x"])))
+        y1 = int(round(float(description["y"])))
+        x2 = int(round(float(description["x"]) + float(description["width"])))
+        y2 = int(round(float(description["y"]) + float(description["height"])))
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(img.shape[1], x2), min(img.shape[0], y2)
+        if x2 <= x1 or y2 <= y1:
+            return np.zeros(
+                (CANVAS_SIZE, CANVAS_SIZE, img.shape[2] if img.ndim == 3 else 1), dtype=img.dtype
             )
+        import cv2
+
+        crop = img[y1:y2, x1:x2]
+        return cv2.resize(crop, (CANVAS_SIZE, CANVAS_SIZE), interpolation=cv2.INTER_LINEAR)
+
+    @staticmethod
+    def _occlusion_crop(img: np.ndarray, face: Any) -> np.ndarray:
+        """The 256x256 aligned crop of a detection for occlusion scoring.
+
+        Uses the detection's landmarks through the same ArcFace alignment the
+        recognizer uses, at the FaceOcc model canvas size (design D5), so the
+        occlusion model sees full-resolution facial detail rather than an
+        upscaled 112x112 embedding crop. Falls back to a plain box crop when the
+        detection carries no landmarks.
+        """
+        from app.occlusion import CANVAS_SIZE
+
+        kps = getattr(face, "kps", None)
+        if kps is not None:
+            from insightface.utils import face_align
+
+            return np.asarray(
+                face_align.norm_crop(img, landmark=np.asarray(kps, dtype=float), image_size=CANVAS_SIZE)
+            )
+        x1, y1, x2, y2 = (int(round(float(v))) for v in face.bbox)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(img.shape[1], x2), min(img.shape[0], y2)
+        if x2 <= x1 or y2 <= y1:
+            return np.zeros(
+                (CANVAS_SIZE, CANVAS_SIZE, img.shape[2] if img.ndim == 3 else 1), dtype=img.dtype
+            )
+        import cv2
+
+        crop = img[y1:y2, x1:x2]
+        return cv2.resize(crop, (CANVAS_SIZE, CANVAS_SIZE), interpolation=cv2.INTER_LINEAR)
+
+    def _analyze_filter(self, img: np.ndarray, worker: "DeviceWorker") -> list[dict[str, Any]]:
+        """``filter`` mode: score on the detection-only path, drop before recognition.
+
+        Detections go through the detection-only session, the tiny-face floor is
+        applied, every aligned crop is scored in a batch, and faces whose
+        coverage meets their size-band floor are dropped **before** the
+        recognizer sees them. Survivors are embedded explicitly with
+        :meth:`_embed_aligned`, keeping the small-face refinement and the
+        preprocessing-variant semantics (design D5).
+        """
+        scorer = self.ensure_occlusion_loaded()
+        if scorer is None:
+            # Mode resolved to off between the check and here: fall back to the
+            # unfiltered path rather than dropping everything.
+            analysis = self._analysis_for(worker)
+            return self._describe_faces(img, analysis.get(img), analysis)
+
+        det_analysis = self._det_analysis_for(worker)
+        analysis = self._analysis_for(worker)
+        faces = det_analysis.get(img)
+        kept_faces = [
+            face
+            for face in faces
+            if min(
+                float(face.bbox[2]) - float(face.bbox[0]),
+                float(face.bbox[3]) - float(face.bbox[1]),
+            )
+            > TINY_FACE_PX
+        ]
+        if not kept_faces:
+            return []
+
+        # Occlusion is scored on the 256x256 aligned crop (design D5); the
+        # recognizer keeps its 112x112 embedding crops, so the two paths stay
+        # independent and the stored vectors are unchanged by the filter.
+        occ_crops = [self._occlusion_crop(img, face) for face in kept_faces]
+        coverages = scorer.score_batch(occ_crops)
+        sizes = [
+            min(float(face.bbox[2]) - float(face.bbox[0]), float(face.bbox[3]) - float(face.bbox[1]))
+            for face in kept_faces
+        ]
+        survivors = [
+            index
+            for index, (coverage, size) in enumerate(zip(coverages, sizes))
+            if coverage < self._occlusion_floor(size)
+        ]
+        if not survivors:
+            return []
+
+        crops = [self._aligned_crop(img, kept_faces[index]) for index in survivors]
+        descriptions = [
+            self._box_description(kept_faces[index], crops[position])
+            for position, index in enumerate(survivors)
+        ]
+        survivor_crops = crops
+        survivor_coverages = [coverages[index] for index in survivors]
+        recognizer = analysis.models["recognition"]
+        variant = self._settings.preprocess
+        features = self._embed_aligned(
+            recognizer, survivor_crops, flip=variant == "flip-tta"
+        )
+        for description, embedding, coverage in zip(
+            descriptions, features, survivor_coverages
+        ):
+            description["embedding"] = embedding
+            description["occlusion"] = coverage
+
+        # Small-face refinement on the variant's own embedding path, exactly as
+        # the preprocessing variants do (design D2/D5).
+        refinements: list[tuple[int, np.ndarray, Any]] = []
+        for position, index in enumerate(survivors):
+            face = kept_faces[index]
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            if x2 - x1 >= SMALL_FACE_WIDTH:
+                continue
+            match = self._upscaled_match(img, (x1, y1, x2, y2), det_analysis)
+            if match is None:
+                continue
+            crop, candidate = match
+            refinements.append((position, crop, candidate))
+        if refinements:
+            self._embed_crops(
+                analysis, refinements, descriptions, flip=variant == "flip-tta"
+            )
+        return descriptions
+
+    @staticmethod
+    def _occlusion_floor(size_px: float) -> float:
+        """The coverage floor for a face of *size_px* (smaller box side)."""
+        if size_px < SMALL_FACE_WIDTH:
+            return OCCLUSION_SMALL_FACE_FLOOR
+        return OCCLUSION_COVERAGE_FLOOR
 
     def _describe_faces(
         self, img: np.ndarray, faces: list[Any], analysis: Any
@@ -744,6 +1036,8 @@ class FaceEngine:
         """
         img = self.decode_image(image_b64)
         with self._device() as worker:
+            if self._settings.occlusion_mode == "filter":
+                return self._embed_filter(img, worker, box)
             analysis = self._analysis_for(worker)
             if self._settings.preprocess == "none":
                 faces = analysis.get(img)
@@ -771,6 +1065,38 @@ class FaceEngine:
             return self._describe_faces_variant(
                 img, [face], analysis, det_analysis, self._settings.preprocess
             )[0]["embedding"]
+
+    def _embed_filter(
+        self, img: np.ndarray, worker: "DeviceWorker", box: Optional[dict[str, float]]
+    ) -> list[float]:
+        """``embed`` under ``filter`` mode: an empty embedding for a filtered face.
+
+        The selected face is scored on the detection-only path; when its
+        coverage meets its size-band floor it is filtered, so the endpoint
+        returns an empty embedding instead of a vector for a face the analyzer
+        would have dropped (design D5).
+        """
+        scorer = self.ensure_occlusion_loaded()
+        det_analysis = self._det_analysis_for(worker)
+        faces = det_analysis.get(img)
+        if not faces:
+            return []
+        face = (
+            self._select_face(faces, box) if box is not None else self._largest_face(faces)
+        )
+        if face is None:
+            return []
+        if scorer is not None:
+            crop = self._aligned_crop(img, face)
+            (coverage,) = scorer.score_batch([crop])
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            size = min(x2 - x1, y2 - y1)
+            if coverage >= self._occlusion_floor(size):
+                return []
+        analysis = self._analysis_for(worker)
+        return self._describe_faces_variant(
+            img, [face], analysis, det_analysis, self._settings.preprocess
+        )[0]["embedding"]
 
     @classmethod
     def _select_face(cls, faces: list[Any], box: dict[str, float]) -> Optional[Any]:

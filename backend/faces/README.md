@@ -123,6 +123,33 @@ sharpness of the aligned crop, yaw/roll pose from the landmarks, and the
 detection confidence, with the composite weights in `app/config.py`. The score
 never changes the embedding.
 
+### Occlusion pre-filter
+
+`FACES_OCCLUSION_MODE` selects the occlusion coverage behaviour using the
+adopted open-weights **FaceOcc** visible-face segmentation model
+(`mertakin/FaceOcc`, MIT) (default `off`):
+
+- `off` — the shipped default: the occlusion model never loads and the analysis
+  path is unchanged.
+- `score` — every analyzed face carries an optional `occlusion` value in
+  `[0, 1]`: the share of the canonical face oval predicted not visible by the
+  model, on the 256×256 aligned canvas. No face is dropped.
+- `filter` — faces are scored on the detection-only path before recognition and
+  every face whose coverage meets its size-band floor is omitted, so it never
+  reaches the recognizer or core. The full-size floor is
+  `OCCLUSION_COVERAGE_FLOOR` (0.50) and the small-face floor
+  `OCCLUSION_SMALL_FACE_FLOOR`; both are calibrated on the gallery and reported
+  in `/faces/health` (`occlusionCoverageFloor`, `occlusionCoverageFloorSmall`).
+
+The packaged model artifact (`backend/faces/models/faceocc_v1.onnx`, an ONNX
+export of the pinned FaceOcc checkpoint, overridable with
+`FACES_OCCLUSION_MODEL_PATH`) is validated by SHA-256 at startup when the mode
+is enabled, so a misconfigured enablement fails fast. Occlusion filtering never
+changes the embedding of a kept face, so the mode and the floors are
+deliberately excluded from `configFingerprint`. The model source/license
+provenance, export protocol, calibration protocol and recorded calibration live
+in [`docs/faces/occlusion-prefilter.md`](../../docs/faces/occlusion-prefilter.md).
+
 `FACES_QUALITY_GATE` (default `off`) makes the candidate-graph clustering
 (`POST /faces/cluster-graph`) consult the per-face `qualities`: with `on`, a
 face below `QUALITY_ANCHOR_FLOOR` (0.30) may still join a person founded by a

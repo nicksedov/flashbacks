@@ -172,3 +172,68 @@ def test_a_crop_without_a_face_falls_back_to_the_frame_embedding() -> None:
 
     assert analysis.models["recognition"].calls == []
     assert faces[0]["embedding"] == pytest.approx(UNIT.tolist())
+# ─── Bounded crop-prep prefetch (throughput change, task 5.1) ─────────────────
+
+
+class _PrefetchScorer:
+    """An occlusion scorer returning a fixed low coverage for every crop."""
+
+    def __init__(self, coverage: float = 0.1) -> None:
+        self._coverage = coverage
+
+    def score_batch(self, crops) -> list[float]:
+        return [self._coverage] * len(crops)
+
+
+def _prefetch_engine(boxes, recognition_batch: int) -> FaceEngine:
+    """A filter-mode engine with the prefetch-path fakes injected."""
+    import test_occlusion_engine as occlusion_fakes
+
+    engine = FaceEngine(
+        settings=FaceSettings(occlusion_mode="filter", recognition_batch=recognition_batch)
+    )
+    engine._ensure_workers()
+    worker = engine._workers[0]
+    faces = [occlusion_fakes.FakeFace(box) for box in boxes]
+    engine._analysis = FakeAnalysis([(int(b[0]), int(b[1]), int(b[2]), int(b[3])) for b in boxes])
+    engine._det_analysis = occlusion_fakes.FakeDetAnalysis(faces)
+    worker.occlusion = _PrefetchScorer()
+    engine.worker = worker
+    return engine
+
+
+def test_prefetch_pool_results_match_the_sequential_path() -> None:
+    """Results are identical with the prefetch pool enabled and disabled.
+
+    The bounded pool prepares the next image's crops while the GPU runs the
+    current one; the observable results (kept faces, boxes, embeddings) must
+    not depend on the pool size, so the pool-enabled run is compared against
+    the sequential per-image filter path.
+    """
+    import app.engine as engine_module
+
+    boxes = [(20, 20, 120, 120), (140, 40, 220, 120)]
+    images = [_frame_b64(), _frame_b64(), _frame_b64()]
+
+    pooled = _prefetch_engine(boxes, recognition_batch=2)
+    with_pool = pooled.analyze_batch_filter(images, pooled.worker)
+
+    # Sequential reference: same engine shape, pool size forced to one.
+    sequential = _prefetch_engine(boxes, recognition_batch=2)
+    original = engine_module._PREFETCH_WORKERS
+    engine_module._PREFETCH_WORKERS = 1
+    try:
+        without_pool = sequential.analyze_batch_filter(images, sequential.worker)
+    finally:
+        engine_module._PREFETCH_WORKERS = original
+
+    assert len(with_pool) == len(without_pool) == 3
+    for pooled_entry, sequential_entry in zip(with_pool, without_pool):
+        assert len(pooled_entry) == len(sequential_entry)
+        for face, reference in zip(pooled_entry, sequential_entry):
+            assert face["x"] == pytest.approx(reference["x"])
+            assert face["y"] == pytest.approx(reference["y"])
+            assert face["width"] == pytest.approx(reference["width"])
+            assert face["height"] == pytest.approx(reference["height"])
+            assert face["embedding"] == pytest.approx(reference["embedding"])
+            assert face["occlusion"] == pytest.approx(reference["occlusion"])

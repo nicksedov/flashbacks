@@ -180,6 +180,11 @@ def _analyze_entry(engine: Any, image_b64: str) -> BatchEntry:
         return BatchEntry(error=str(exc))
 
 
+def _batch_entry(descriptions: list[dict[str, Any]]) -> BatchEntry:
+    """One pre-computed description list becomes its batch entry."""
+    return BatchEntry(faces=[AnalyzedFace(**face) for face in descriptions])
+
+
 @router.get("/faces/health")
 def health(request: Request) -> dict[str, Any]:
     """Report liveness, the active execution provider and the thresholds.
@@ -271,6 +276,10 @@ def analyze_batch(req: AnalyzeBatchRequest, request: Request) -> AnalyzeBatchRes
     ``FACES_MAX_BATCH`` are rejected with ``422`` before any model work.
     A decode failure of one image stays contained to its entry; a model or
     engine failure fails the whole request so the caller retries the batch.
+
+    With ``FACES_OCCLUSION_MODE=filter`` every face of the batch is scored in
+    one occlusion pass (engine ``analyze_batch_filter``, design D3); the
+    response shape and the per-entry error isolation are unchanged.
     """
     settings = _settings(request)
     if len(req.images) > settings.max_batch:
@@ -283,9 +292,18 @@ def analyze_batch(req: AnalyzeBatchRequest, request: Request) -> AnalyzeBatchRes
         )
 
     engine = _engine(request)
+    occlusion_mode = getattr(settings, "occlusion_mode", OCCLUSION_DEFAULT)
     with request.app.state.batch_semaphore:
         try:
-            results = [_analyze_entry(engine, image_b64) for image_b64 in req.images]
+            if occlusion_mode == "filter" and hasattr(engine, "analyze_batch_filter"):
+                # The batch holds its device slot via ``batch_semaphore``; the
+                # whole request runs on one device worker so the occlusion
+                # pass covers every face of the batch in one submission.
+                with engine._device() as worker:
+                    descriptions = engine.analyze_batch_filter(req.images, worker)
+                results = [_batch_entry(descriptions[index]) for index in range(len(req.images))]
+            else:
+                results = [_analyze_entry(engine, image_b64) for image_b64 in req.images]
         except Exception as exc:  # noqa: BLE001 - engine failure aborts the batch
             raise HTTPException(status_code=500, detail=f"analysis failed: {exc}") from exc
     return AnalyzeBatchResponse(results=results)

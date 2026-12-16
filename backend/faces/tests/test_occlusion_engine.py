@@ -319,4 +319,57 @@ def test_embed_returns_a_vector_for_a_clean_face() -> None:
 
     embedding = engine.embed(_frame_b64())
 
-    assert len(embedding) > 0
+    assert len(embedding) > 0# ─── Task 1.1: Device affinity for occlusion scoring ──────────────────────────
+
+
+def test_non_primary_worker_uses_its_own_scorer() -> None:
+    """A non-primary worker's analysis uses that worker's own occlusion scorer.
+    
+    When multiple devices are configured, each worker should use its own
+    occlusion session, not the primary device's session. This test verifies
+    that the occlusion scoring is device-affine.
+    """
+    # Create two workers: primary (device 0) and secondary (device 1)
+    from app.engine import DeviceWorker
+    from app.config import ProviderSelection
+    
+    primary_selection = ProviderSelection(
+        requested=("CUDAExecutionProvider",),
+        available=("CUDAExecutionProvider",),
+        active=("CUDAExecutionProvider",),
+        device_id=0,
+    )
+    secondary_selection = ProviderSelection(
+        requested=("CUDAExecutionProvider",),
+        available=("CUDAExecutionProvider",),
+        active=("CUDAExecutionProvider",),
+        device_id=1,
+    )
+    
+    primary_worker = DeviceWorker(device_id=0, selection=primary_selection)
+    secondary_worker = DeviceWorker(device_id=1, selection=secondary_selection)
+    
+    # Create different scorers for each worker
+    primary_scorer = FakeScorer(coverage=0.1)
+    secondary_scorer = FakeScorer(coverage=0.9)
+    
+    # Set up the engine with injected scorers
+    settings = FaceSettings(occlusion_mode="filter")
+    engine = FaceEngine(settings=settings)
+    engine._workers = [primary_worker, secondary_worker]
+    engine._free_workers = None  # Not needed for this test
+    
+    # Inject the scorers into the workers
+    primary_worker.occlusion = primary_scorer
+    secondary_worker.occlusion = secondary_scorer
+    
+    # Verify that _occlusion_for returns the correct scorer for each worker
+    assert engine._occlusion_for(primary_worker) is primary_scorer
+    assert engine._occlusion_for(secondary_worker) is secondary_scorer
+    
+    # Verify that the primary worker still honors injected self._occlusion
+    # (this is the shortcut behavior that should be preserved)
+    engine._occlusion = FakeScorer(coverage=0.5)
+    # For primary worker, it should use ensure_occlusion_loaded which checks self._occlusion
+    # But since we set worker.occlusion directly, it should use that
+    assert engine._occlusion_for(primary_worker) is primary_scorer

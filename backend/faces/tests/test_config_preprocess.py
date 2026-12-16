@@ -152,3 +152,32 @@ def test_fingerprint_ignores_throughput_knobs() -> None:
     )
 
     assert config_fingerprint(scaled) == base
+# ─── Stage-timing instrumentation (throughput change, task 6.1) ──────────────
+
+
+def test_profile_stages_defaults_to_off() -> None:
+    settings = FaceSettings.from_env({})
+
+    assert settings.profile_stages == "off"
+
+
+def test_profile_stages_is_configurable() -> None:
+    settings = FaceSettings.from_env({"FACES_PROFILE_STAGES": "on"})
+
+    assert settings.profile_stages == "on"
+
+
+def test_unknown_profile_stages_falls_back_with_warning(caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger="faces.config"):
+        settings = FaceSettings.from_env({"FACES_PROFILE_STAGES": "yes-please"})
+
+    assert settings.profile_stages == "off"
+    assert any("FACES_PROFILE_STAGES" in record.message for record in caplog.records)
+
+
+def test_profile_stages_does_not_change_the_fingerprint() -> None:
+    """The flag is a throughput-only knob: it must not invalidate the gallery."""
+    base = config_fingerprint(FaceSettings.from_env({}))
+    profiled = config_fingerprint(FaceSettings.from_env({"FACES_PROFILE_STAGES": "on"}))
+
+    assert profiled == base

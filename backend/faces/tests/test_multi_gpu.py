@@ -123,3 +123,48 @@ def test_concurrent_analyses_use_both_devices() -> None:
 
     assert results == [[], []]
     assert sorted(seen) == [0, 1]
+def test_round_robin_queue_distribution() -> None:
+    """With two devices and max_concurrency=2, the first two acquired tokens belong to different devices.
+    
+    The free worker queue is filled round-robin across devices so concurrent
+    requests land on different devices instead of all queuing on the first device.
+    """
+    settings = FaceSettings(providers=(CUDA, CPU), gpu_ids=(0, 1), max_concurrency=2)
+    engine = FaceEngine(settings=settings, available=(CUDA, CPU))
+    
+    # Trigger worker initialization
+    engine._ensure_workers()
+    
+    # Acquire two tokens and verify they're from different devices
+    worker1 = engine._free_workers.get()
+    worker2 = engine._free_workers.get()
+    
+    # The first two tokens should be from different devices (round-robin)
+    assert worker1.device_id != worker2.device_id
+    
+    # Return them to the queue
+    engine._free_workers.put(worker1)
+    engine._free_workers.put(worker2)
+
+
+def test_single_device_still_yields_one_token_per_acquisition() -> None:
+    """A single-device deployment still yields one token per acquisition.
+    
+    The round-robin logic should not break single-device deployments.
+    """
+    settings = FaceSettings(providers=(CUDA, CPU), gpu_ids=(0,), max_concurrency=2)
+    engine = FaceEngine(settings=settings, available=(CUDA, CPU))
+    
+    # Trigger worker initialization
+    engine._ensure_workers()
+    
+    # Acquire two tokens and verify they're from the same device
+    worker1 = engine._free_workers.get()
+    worker2 = engine._free_workers.get()
+    
+    # Both tokens should be from the same device (only one device configured)
+    assert worker1.device_id == worker2.device_id
+    
+    # Return them to the queue
+    engine._free_workers.put(worker1)
+    engine._free_workers.put(worker2)

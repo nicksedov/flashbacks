@@ -234,6 +234,14 @@ CLUSTER_MIN_PHOTOS = 2
 OCCLUSION_MODES = ("off", "score", "filter")
 OCCLUSION_DEFAULT = "off"
 
+#: Stage-timing instrumentation selector, ``FACES_PROFILE_STAGES``. ``off`` (the
+#: shipped default) pays nothing; ``on`` logs per-request stage totals (decode,
+#: detect, crop prep, occlusion, postprocess, recognition, refinement) at INFO
+#: in the cross-image batch path. A throughput-only knob: it changes no vectors,
+#: so it is excluded from ``config_fingerprint`` (like the batching knobs).
+PROFILE_STAGES_VARIANTS = ("off", "on")
+PROFILE_STAGES_DEFAULT = "off"
+
 #: Share of the canonical face oval covered by an occluder at which a face is
 #: *strongly occluded* (design D1/D2). ``filter`` mode drops full-size faces at
 #: or above this floor unless a stricter calibrated floor is configured.
@@ -334,6 +342,9 @@ class FaceSettings:
     #: Occlusion coverage selector: ``off``, ``score`` or ``filter``.
     #: ``off`` (the shipped default) never loads the occlusion model.
     occlusion_mode: str = OCCLUSION_DEFAULT
+    #: Stage-timing instrumentation: ``off`` or ``on`` (throughput-only knob,
+    #: excluded from the embedding fingerprint).
+    profile_stages: str = PROFILE_STAGES_DEFAULT
     #: Quality gating of clustering: ``off`` (labels never depend on quality
     #: scores) or ``on`` (below-floor faces cannot found, anchor or merge).
     quality_gate: str = QUALITY_GATE_DEFAULT
@@ -378,6 +389,12 @@ class FaceSettings:
             ),
             occlusion_mode=_env_choice(
                 source, "FACES_OCCLUSION_MODE", OCCLUSION_DEFAULT, OCCLUSION_MODES
+            ),
+            profile_stages=_env_choice(
+                source,
+                "FACES_PROFILE_STAGES",
+                PROFILE_STAGES_DEFAULT,
+                PROFILE_STAGES_VARIANTS,
             ),
             quality_gate=_env_choice(
                 source,

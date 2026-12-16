@@ -10,6 +10,14 @@ import (
 	"sync"
 )
 
+// faceThumbnailCacheVersion versions the face thumbnail cache key material.
+// Bump it whenever the rendered crop geometry changes so images cached by an
+// older renderer are regenerated instead of served stale. Version 2 maps the
+// raw-frame face box through the EXIF orientation before cropping; version 1
+// cropped the upright image with raw coordinates, so rotated photos (for
+// example orientation 6) cached a crop that did not contain the face.
+const faceThumbnailCacheVersion = 2
+
 // FaceThumbnailConfig holds configuration for the face thumbnail service.
 type FaceThumbnailConfig struct {
 	CacheDir string // Photo cache root; the face cache lives in <CacheDir>/face-thumbs
@@ -303,6 +311,7 @@ func (s *FaceThumbnailService) Disable() {
 func (s *FaceThumbnailService) generateCacheKeyPath(key FaceCacheKey) string {
 	// Create a hash of the cache key material
 	hash := md5.New()
+	fmt.Fprintf(hash, "version:%d:", faceThumbnailCacheVersion)
 	fmt.Fprintf(hash, "face:%d:", key.FaceID)
 	fmt.Fprintf(hash, "path:%s:", key.ImagePath)
 	fmt.Fprintf(hash, "mtime:%d:", key.ImageMtime)

@@ -12,9 +12,14 @@ import (
 	"github.com/disintegration/imaging"
 )
 
-// RenderFaceThumbnail renders a square face crop from the image file. It applies
-// EXIF orientation, maps the box to the upright frame, crops the square region,
-// and resizes to maxSize.
+// RenderFaceThumbnail renders a square face crop from the image file. It maps
+// the box from the raw stored frame into the upright frame the EXIF orientation
+// produces, crops the square region from the upright image, and resizes it to
+// maxSize.
+//
+// The box is expressed in the raw stored frame because face detection reads the
+// stored bytes without honouring EXIF; the image itself is rotated upright
+// before cropping, so the box must be normalized through the same orientation.
 func RenderFaceThumbnail(imagePath string, boxX, boxY, boxW, boxH float32, orientation, maxSize, quality int, format string) ([]byte, error) {
 	// Open the image file
 	file, err := os.Open(imagePath)
@@ -29,8 +34,15 @@ func RenderFaceThumbnail(imagePath string, boxX, boxY, boxW, boxH float32, orien
 		return nil, fmt.Errorf("failed to decode image: %w", err)
 	}
 
+	// Probe the raw frame before rotating: the stored box lives in these pixels.
+	rawBounds := img.Bounds()
+	rawWidth, rawHeight := rawBounds.Dx(), rawBounds.Dy()
+
 	// Apply EXIF orientation to get the upright frame
 	img = applyOrientation(img, orientation)
+
+	// Map the stored box into the upright frame the browser renders.
+	boxX, boxY, boxW, boxH = NormalizeBox(orientation, rawWidth, rawHeight, boxX, boxY, boxW, boxH)
 
 	// Get the upright image dimensions
 	bounds := img.Bounds()

@@ -171,9 +171,14 @@ ollama containers already own most of the VRAM.
 `FACES_GPU_IDS` lists the CUDA devices the service keeps a session on
 (`FACES_GPU_IDS=0,1` on a two-card host). Every device owns one `FaceAnalysis`
 session and one slot in the request pool, so concurrent analysis requests run on
-different cards instead of queueing behind a single session. `FACES_GPU_ID`
-(single device) remains supported when `FACES_GPU_IDS` is unset. All sessions
-resolve the same provider list; each gets its own `ctx_id`.
+different cards instead of queueing behind a single session. The free worker
+queue is filled **round-robin across devices** (`[w0, w1, w0, w1]` with
+`FACES_MAX_CONCURRENCY=2`), so two concurrent requests never both land on the
+first card while the second idles. `FACES_GPU_ID` (single device) remains
+supported when `FACES_GPU_IDS` is unset. All sessions resolve the same provider
+list; each gets its own `ctx_id`. Every occlusion path (analyze, score and
+filter) scores on the **worker's own pinned occlusion session**, not the
+primary device's, so a request running on device 1 uses device 1's model.
 
 The request is intersected with `onnxruntime.get_available_providers()` at the
 first inference or health call:
@@ -198,6 +203,17 @@ submission covers many faces. Requests over `FACES_MAX_BATCH` are rejected with
 single-image call and runs the same code path. Every analyzed face carries its
 embedding and a `quality` score (see
 [Preprocessing variants and the quality gate](#preprocessing-variants-and-the-quality-gate)).
+
+With `FACES_OCCLUSION_MODE=filter` the batch request runs the **cross-image
+batch path**: every face of every image is detected first, then scored in **one**
+occlusion submission, and the survivors are embedded per image with the existing
+chunking. A bounded two-worker prefetch pool decodes and prepares the next
+image's crops while the GPU runs the current one. The observable results — which
+faces are dropped, which embeddings are returned — are identical to the
+per-image path; only throughput and device utilisation improve. Set
+`FACES_PROFILE_STAGES=on` to log per-request stage totals (decode, detect, crop
+prep, occlusion, postprocess, recognition, refinement) at INFO; the flag is a
+throughput-only knob and never changes the embedding fingerprint.
 
 Asking `/faces/embed` once per face instead costs a full detection pass each — a
 27-face group photo needed ~180 s of CPU and its later faces were dropped by the
@@ -407,6 +423,7 @@ the shipped clustering floor — the recorded two-tier procedure is in
 | `FACES_CLUSTER_ALGO` | `graph-v1` | Labelling revision: `graph-v1` (today's single linkage) or `graph-v2` (density-aware, see [Clustering revisions](#clustering-revisions)). |
 | `FACES_PREPROCESS` | `none` | Embedding variant: `none` (today's pipeline), `manual` (explicit align+embed control) or `flip-tta` (align+embed plus the horizontal mirror, H2). Each variant has its own cache identity; nothing is enabled by default (see [Preprocessing variants](#preprocessing-variants-and-the-quality-gate)). |
 | `FACES_QUALITY_GATE` | `off` | Apply the per-face quality gate to `/faces/cluster-graph`: `on` stops below-floor faces from founding a person, anchoring a leftover or supporting a merge. |
+| `FACES_PROFILE_STAGES` | `off` | Log per-request stage totals (decode, detect, crop prep, occlusion, postprocess, recognition, refinement) at INFO in the cross-image batch path. Throughput-only knob: excluded from the embedding fingerprint, so enabling it never invalidates the gallery. |
 | `FACES_CLUSTER_MODE` | `auto` | Read by **core**, not this service: clustering strategy (`auto`, `store`, `memory`) for the recognition job's candidate graph. |
 | `FACES_CLUSTER_NEIGHBOURS` | `16` | Read by **core**, not this service: candidates per unassigned face when it queries the store for neighbours. |
 | `FACES_CLUSTER_TIMEOUT` | `10m` | Read by **core**: budget for one clustering decision and the HNSW index build (`halfvec(512)` is required for the index). |

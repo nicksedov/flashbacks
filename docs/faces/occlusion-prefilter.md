@@ -95,3 +95,15 @@ size band** — `small` (`< 96 px`, the weak-face boundary) and `full`
 ## Inference latency (recorded separately, task 4.3)
 
 *(empty — populated by the latency benchmark on the target host)*
+
+### Stage timings (`FACES_PROFILE_STAGES=on`)
+
+The cross-image batch path logs per-request stage totals (decode, detect, crop
+prep, occlusion, postprocess, recognition, refinement) at INFO when
+`FACES_PROFILE_STAGES=on`. Record the production run here once the instrumented
+build has run on the host; the measurements decide the follow-up model-level
+optimizations (FP16/TensorRT export, smaller canvas).
+
+| Run | Date | Host | Images | Faces | decode | detect | crop prep | occlusion | postprocess | recognition | refinement |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| — | — | — | — | — | — | — | — | — | — | — | — |

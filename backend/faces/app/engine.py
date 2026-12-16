@@ -17,6 +17,7 @@ from PIL import Image
 
 from app.config import (
     CLUSTER_ALGO,
+    PROFILE_STAGES_DEFAULT,
     CLUSTER_ASSIGN_SIMILARITY,
     CLUSTER_CANDIDATES_PER_PHOTO,
     CLUSTER_CORE_NEIGHBOURS,
@@ -65,6 +66,13 @@ from app.config import (
 from app.occlusion import OcclusionModel, OcclusionScorer
 
 logger = logging.getLogger("faces.engine")
+
+#: Workers of the bounded crop-prep prefetch pool inside the cross-image batch
+#: path (design D4): while the GPU runs the occlusion/recognition passes, the
+#: pool decodes and prepares the next image's pixels. Bounded so memory stays
+#: bounded; the pool is only active inside the batch path, and with one worker
+#: the results are identical to the sequential path.
+_PREFETCH_WORKERS = 2
 
 
 def _box_bounds(box: dict[str, float]) -> tuple[float, float, float, float]:
@@ -251,8 +259,13 @@ class FaceEngine:
                 workers = [DeviceWorker(-1, selection)]
 
             free: queue.Queue[DeviceWorker] = queue.Queue()
-            for worker in workers:
-                for _ in range(max(1, self._settings.max_concurrency)):
+            # Fill the queue round-robin across devices so concurrent requests
+            # land on different devices instead of all queuing on the first device.
+            # With FACES_GPU_IDS=0,1 and FACES_MAX_CONCURRENCY=2, the queue becomes
+            # [w0, w1, w0, w1] instead of [w0, w0, w1, w1].
+            concurrency = max(1, self._settings.max_concurrency)
+            for slot in range(concurrency):
+                for worker in workers:
                     free.put(worker)
 
             self._workers = workers
@@ -520,21 +533,224 @@ class FaceEngine:
                     self._settings.preprocess,
                 )
             if mode == "score":
-                self._attach_occlusion(img, analysis, descriptions)
+                self._attach_occlusion(img, analysis, descriptions, worker)
             return descriptions
 
+    def analyze_batch_filter(
+        self, images: list[str], worker: "DeviceWorker"
+    ) -> list[list[dict[str, Any]]]:
+        """Cross-image batching for ``filter`` mode (design D3).
+
+        Detects every face of every image on the worker's detection-only
+        session, scores **all** collected faces in ONE occlusion ``score_batch``
+        call, and embeds the survivors through the existing chunked embedding
+        path. A decode failure stays contained to its entry: that entry carries
+        no faces and the remaining entries are still analyzed.
+
+        The per-image filter path (:meth:`_analyze_filter`) is bypassed only for
+        the tiny-face floor, occlusion scoring and the embedding pass: the
+        small-face refinement, the preprocessing variant and the quality score
+        follow the same code as ``analyze`` so the observable results match.
+
+        Args:
+            images: base64-encoded image bytes, one entry per image.
+            worker: the device worker the caller already holds a token for; the
+                whole request runs on this worker's sessions (design D3).
+
+        Returns:
+            One description list per image, in input order.
+        """
+        if not images:
+            return []
+
+        scorer = self._occlusion_for(worker)
+        if scorer is None:
+            # Mode resolved to off between the check and here: fall back to the
+            # unfiltered per-image path rather than dropping everything.
+            return [self._analyze_batch_entry(image_b64, worker) for image_b64 in images]
+
+        det_analysis = self._det_analysis_for(worker)
+        analysis = self._analysis_for(worker)
+        variant = self._settings.preprocess
+
+        # Stage-timing instrumentation (design D6): ``time.perf_counter()`` is
+        # nanosecond-scale and the flag defaults off, so production pays nothing
+        # unless ``FACES_PROFILE_STAGES=on`` is set.
+        import time
+
+        profile = getattr(self._settings, "profile_stages", PROFILE_STAGES_DEFAULT) == "on"
+        stages: dict[str, float] = {
+            "decode": 0.0,
+            "detect": 0.0,
+            "crop_prep": 0.0,
+            "occlusion": 0.0,
+            "postprocess": 0.0,
+            "recognition": 0.0,
+            "refinement": 0.0,
+        }
+
+        # Bounded crop-prep prefetch (design D4): while the GPU runs the
+        # occlusion/recognition passes, a small pool decodes and prepares the
+        # next image's pixels. The pool is bounded so memory stays bounded and
+        # is only active inside this batch path; with one pool size of one the
+        # results are identical to the sequential path.
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Phase 1: detect every image; decode errors stay contained per entry.
+        results: list[list[dict[str, Any]]] = [[] for _ in images]
+        detected: list[list[Any]] = []  # aligned with ``images``; None on failure
+        images_by_position: dict[int, np.ndarray] = {}
+
+        def _detect(position: int, image_b64: str) -> tuple[int, list[Any], Optional[np.ndarray]]:
+            started = time.perf_counter()
+            try:
+                img = self.decode_image(image_b64)
+            except ValueError:
+                if profile:
+                    stages["decode"] += time.perf_counter() - started
+                return position, [], None
+            if profile:
+                stages["decode"] += time.perf_counter() - started
+            detect_started = time.perf_counter()
+            faces = det_analysis.get(img)
+            if profile:
+                stages["detect"] += time.perf_counter() - detect_started
+            kept = [
+                face
+                for face in faces
+                if min(
+                    float(face.bbox[2]) - float(face.bbox[0]),
+                    float(face.bbox[3]) - float(face.bbox[1]),
+                )
+                > TINY_FACE_PX
+            ]
+            return position, kept, img
+
+        with ThreadPoolExecutor(max_workers=_PREFETCH_WORKERS) as pool:
+            for position, kept, img in pool.map(
+                lambda args: _detect(*args), enumerate(images)
+            ):
+                detected.append(kept)
+                if img is not None:
+                    images_by_position[position] = img
+
+        # Phase 2: score every collected face in ONE occlusion pass.
+        face_slots: list[tuple[int, Any]] = [
+            (position, face)
+            for position, faces in enumerate(detected)
+            for face in (faces or [])
+        ]
+        if not face_slots:
+            return results
+        crop_started = time.perf_counter()
+        occ_crops = [
+            self._occlusion_crop(images_by_position[position], face)
+            for position, face in face_slots
+        ]
+        if profile:
+            stages["crop_prep"] += time.perf_counter() - crop_started
+        occlusion_started = time.perf_counter()
+        coverages = scorer.score_batch(occ_crops)
+        if profile:
+            stages["occlusion"] += time.perf_counter() - occlusion_started
+
+        # Phase 3: embed the survivors per image with the existing chunking,
+        # then refine small faces exactly as ``_analyze_filter`` does.
+        postprocess_started = time.perf_counter()
+        survivors: dict[int, list[tuple[Any, float]]] = {}
+        for (position, face), coverage in zip(face_slots, coverages):
+            x1, y1, x2, y2 = (float(v) for v in face.bbox)
+            size = min(x2 - x1, y2 - y1)
+            if coverage < self._occlusion_floor(size):
+                survivors.setdefault(position, []).append((face, coverage))
+        if profile:
+            stages["postprocess"] += time.perf_counter() - postprocess_started
+
+        for position, kept in survivors.items():
+            img = images_by_position[position]
+            faces = [face for face, _ in kept]
+            crops = [self._aligned_crop(img, face) for face in faces]
+            descriptions = [
+                self._box_description(face, crop) for face, crop in zip(faces, crops)
+            ]
+            recognizer = analysis.models["recognition"]
+            recognition_started = time.perf_counter()
+            features = self._embed_aligned(recognizer, crops, flip=variant == "flip-tta")
+            if profile:
+                stages["recognition"] += time.perf_counter() - recognition_started
+            for description, embedding, (_, coverage) in zip(
+                descriptions, features, kept
+            ):
+                description["embedding"] = embedding
+                description["occlusion"] = coverage
+
+            # Small-face refinement on the variant's own embedding path.
+            refinement_started = time.perf_counter()
+            refinements: list[tuple[int, np.ndarray, Any]] = []
+            for index, face in enumerate(faces):
+                x1, y1, x2, y2 = (float(v) for v in face.bbox)
+                if x2 - x1 >= SMALL_FACE_WIDTH:
+                    continue
+                match = self._upscaled_match(img, (x1, y1, x2, y2), det_analysis)
+                if match is None:
+                    continue
+                crop, candidate = match
+                refinements.append((index, crop, candidate))
+            if refinements:
+                self._embed_crops(analysis, refinements, descriptions, flip=variant == "flip-tta")
+            if profile:
+                stages["refinement"] += time.perf_counter() - refinement_started
+            results[position] = descriptions
+
+        if profile:
+            logger.info(
+                "batch stage timings (images=%d, faces=%d, device=%d): %s",
+                len(images),
+                len(face_slots),
+                worker.device_id,
+                {stage: round(seconds, 4) for stage, seconds in stages.items()},
+            )
+        return results
+
+    def _analyze_batch_entry(self, image_b64: str, worker: "DeviceWorker") -> list[dict[str, Any]]:
+        """Analyze one image of a batch on *worker* without borrowing another token.
+
+        Used when the occlusion mode resolved to ``off`` between the endpoint's
+        check and the worker handoff, so the request still answers through the
+        regular per-image path.
+        """
+        img = self.decode_image(image_b64)
+        mode = self._settings.occlusion_mode
+        if mode == "filter":
+            return self._analyze_filter(img, worker)
+        analysis = self._analysis_for(worker)
+        if self._settings.preprocess == "none":
+            descriptions = self._describe_faces(img, analysis.get(img), analysis)
+        else:
+            det_analysis = self._det_analysis_for(worker)
+            descriptions = self._describe_faces_variant(
+                img,
+                det_analysis.get(img),
+                analysis,
+                det_analysis,
+                self._settings.preprocess,
+            )
+        if mode == "score":
+            self._attach_occlusion(img, analysis, descriptions, worker)
+        return descriptions
+
     def _attach_occlusion(
-        self, img: np.ndarray, analysis: Any, descriptions: list[dict[str, Any]]
+        self, img: np.ndarray, analysis: Any, descriptions: list[dict[str, Any]], worker: "DeviceWorker"
     ) -> None:
         """Attach the ``occlusion`` coverage to every description, in place.
-
+        
         ``score`` mode drops nothing: each description gains its coverage in
         ``[0, 1]`` computed from the face's 256x256 aligned crop (design D5).
         The crops are re-derived from the stored boxes because the descriptions
         no longer carry the detection objects; the alignment is deterministic,
         so the coverage matches the crop the recognizer saw.
         """
-        scorer = self.ensure_occlusion_loaded()
+        scorer = self._occlusion_for(worker)
         if scorer is None or not descriptions:
             return
         crops = [
@@ -603,7 +819,7 @@ class FaceEngine:
 
     def _analyze_filter(self, img: np.ndarray, worker: "DeviceWorker") -> list[dict[str, Any]]:
         """``filter`` mode: score on the detection-only path, drop before recognition.
-
+        
         Detections go through the detection-only session, the tiny-face floor is
         applied, every aligned crop is scored in a batch, and faces whose
         coverage meets their size-band floor are dropped **before** the
@@ -611,7 +827,7 @@ class FaceEngine:
         :meth:`_embed_aligned`, keeping the small-face refinement and the
         preprocessing-variant semantics (design D5).
         """
-        scorer = self.ensure_occlusion_loaded()
+        scorer = self._occlusion_for(worker)
         if scorer is None:
             # Mode resolved to off between the check and here: fall back to the
             # unfiltered path rather than dropping everything.
@@ -1070,13 +1286,13 @@ class FaceEngine:
         self, img: np.ndarray, worker: "DeviceWorker", box: Optional[dict[str, float]]
     ) -> list[float]:
         """``embed`` under ``filter`` mode: an empty embedding for a filtered face.
-
+        
         The selected face is scored on the detection-only path; when its
         coverage meets its size-band floor it is filtered, so the endpoint
         returns an empty embedding instead of a vector for a face the analyzer
         would have dropped (design D5).
         """
-        scorer = self.ensure_occlusion_loaded()
+        scorer = self._occlusion_for(worker)
         det_analysis = self._det_analysis_for(worker)
         faces = det_analysis.get(img)
         if not faces:

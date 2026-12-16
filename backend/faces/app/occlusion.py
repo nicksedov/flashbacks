@@ -304,10 +304,13 @@ class OcclusionScorer:
                 f"unexpected visible-face logit shape {maps.shape}"
             )
         occlusion = occlusion_probability(maps)
-        scores: list[float] = []
-        for index in range(occlusion.shape[0]):
-            scores.append(float(_coverage_from_map(occlusion[index])))
-        return scores
+        # Vectorized reduction: clip to [0, 1] and compute the mean occlusion
+        # probability inside the canonical face oval for all faces at once.
+        # This is numerically identical to the per-map computation but avoids
+        # the Python loop overhead.
+        clipped = np.clip(occlusion, 0.0, 1.0)
+        scores = clipped[:, CANONICAL_FACE_OVAL].mean(axis=1)
+        return [float(score) for score in scores]
 
 
 def _coverage_from_map(probability_map: np.ndarray) -> float:

@@ -1562,3 +1562,38 @@ scopes:
     face-analysis.occlusion-health-floors:
       evidence:
         - facespytest::backend/faces/tests/test_occlusion_api.py::test_health_reports_the_coverage_floors
+    face-analysis.tiny-face-excluded:
+      evidence:
+        - facespytest::backend/faces/tests/test_small_faces.py::test_tiny_face_is_excluded_from_analyze
+    face-analysis.tiny-face-boundary:
+      evidence:
+        - facespytest::backend/faces/tests/test_small_faces.py::test_face_just_above_tiny_floor_is_included
+    face-analysis.health-reports-tiny-floor:
+      evidence:
+        - facespytest::backend/faces/tests/test_small_faces.py::test_health_reports_tiny_face_floor
+    face-analysis.occlusion-worker-device-affine:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_non_primary_worker_uses_its_own_scorer
+    face-analysis.occlusion-single-device-unaffected:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_engine.py::test_non_primary_worker_uses_its_own_scorer
+    face-analysis.round-robin-two-devices:
+      evidence:
+        - facespytest::backend/faces/tests/test_multi_gpu.py::test_round_robin_queue_distribution
+    face-analysis.round-robin-single-device:
+      evidence:
+        - facespytest::backend/faces/tests/test_multi_gpu.py::test_single_device_still_yields_one_token_per_acquisition
+    face-analysis.filter-batch-one-pass:
+      evidence:
+        - facespytest::backend/faces/tests/test_analyze_batch.py::test_filter_batch_scores_all_faces_in_one_occlusion_pass
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_filter_batch_response_shape_is_unchanged
+    face-analysis.filter-batch-identical-results:
+      evidence:
+        - facespytest::backend/faces/tests/test_analyze_batch.py::test_filter_batch_matches_the_per_image_path
+    face-analysis.filter-batch-decode-isolated:
+      evidence:
+        - facespytest::backend/faces/tests/test_analyze_batch.py::test_filter_batch_keeps_decode_errors_contained
+        - facespytest::backend/faces/tests/test_occlusion_api.py::test_filter_batch_keeps_per_entry_error_isolation
+    face-analysis.vectorized-coverage:
+      evidence:
+        - facespytest::backend/faces/tests/test_occlusion_module.py::test_batch_and_per_map_coverage_agree

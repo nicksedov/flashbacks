@@ -338,3 +338,42 @@ def test_hard_negative_crops_are_valid_inputs() -> None:
     batch = preprocess_batch(crops)
     assert batch.shape == (len(crops), 3, CANVAS_SIZE, CANVAS_SIZE)
     assert np.isfinite(batch).all()
+def test_batch_and_per_map_coverage_agree(tmp_path: Path) -> None:
+    """Batch and per-map coverage values agree within tolerance for a mixed batch.
+    
+    The vectorized reduction in score_batch must produce the same results as
+    computing coverage per-map with _coverage_from_map. This test verifies
+    numerical equivalence for a batch with varied coverage values.
+    """
+    from app.occlusion import _coverage_from_map
+    
+    # Create a scorer with a fake session that returns varied logits
+    scorer = _scorer(tmp_path, visible_logit=1.0)
+    
+    # Create a mixed batch with different crops
+    crops = [
+        _clean_face_crop(),
+        _glasses_crop(),
+        _beard_crop(),
+    ]
+    
+    # Get batch scores (vectorized)
+    batch_scores = scorer.score_batch(crops)
+    
+    # Compute per-map scores manually for comparison
+    # We need to simulate what score_batch does internally
+    batch = preprocess_batch(crops)
+    input_name = scorer._session.get_inputs()[0].name
+    output = scorer._session.run(None, {input_name: batch})
+    logits = np.asarray(output[0], dtype=np.float32)
+    maps = logits[:, 0] if logits.ndim == 4 and logits.shape[1] == 1 else logits
+    occlusion = occlusion_probability(maps)
+    
+    # Compute per-map coverage using the reference function
+    per_map_scores = [_coverage_from_map(occlusion[i]) for i in range(len(crops))]
+    
+    # Verify they agree within tolerance. The vectorized reduction may produce
+    # slightly different results due to floating-point summation order, but the
+    # difference should be negligible (within 1e-4).
+    for batch_score, per_map_score in zip(batch_scores, per_map_scores):
+        assert batch_score == pytest.approx(per_map_score, abs=1e-4)

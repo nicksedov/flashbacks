@@ -1,5 +1,6 @@
-import { type ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { useTranslation } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 interface TileFrameProps {
   fileName: string
@@ -40,16 +41,41 @@ export function TileFrame({ fileName, children, onClick, selected, className }: 
   )
 }
 
-/** Default thumbnail body with "no preview" fallback. */
+/**
+ * Default thumbnail body with a shimmering placeholder frame while the image
+ * streams in, and a "no preview" fallback when there is no source. The
+ * placeholder matches the tile's aspect-square frame so the grid fills in
+ * tile by tile instead of popping in after the fetch resolves.
+ */
 export function TileThumbnail({ src, alt, loading = "lazy" }: { src?: string; alt: string; loading?: "lazy" | "eager" }) {
   const { t } = useTranslation()
+  const [loaded, setLoaded] = useState(false)
 
-  if (src) {
-    return <img src={src} alt={alt} className="h-full w-full object-cover" loading={loading} />
+  if (!src) {
+    return (
+      <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+        {t("gallery.noPreview")}
+      </div>
+    )
   }
+
   return (
-    <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-      {t("gallery.noPreview")}
-    </div>
+    <>
+      {!loaded && (
+        <div
+          data-slot="thumbnail-placeholder"
+          className="absolute inset-0 aspect-square animate-pulse bg-muted"
+          aria-hidden="true"
+        />
+      )}
+      <img
+        src={src}
+        alt={alt}
+        className={cn("h-full w-full object-cover", !loaded && "opacity-0")}
+        loading={loading}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+      />
+    </>
   )
 }

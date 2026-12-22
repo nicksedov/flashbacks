@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/flashbacks/core/internal/application/agent"
 	"github.com/flashbacks/core/internal/application/imaging"
@@ -25,6 +26,12 @@ type FlashbacksMCPServer struct {
 	maxMegapixels     float64
 	embeddingBackfill *imaging.EmbeddingBackfillManager
 	exifAgent         *agent.ExifAgent
+	// currentImagePath is the image the active conversation refers to. Search
+	// tools exclude it from their results so the source photo is never
+	// returned as a "similar" match. Guarded by currentImagePathMu because
+	// the agent sets it before each tool round.
+	currentImagePath   string
+	currentImagePathMu sync.Mutex
 }
 
 // NewFlashbacksMCPServer creates and configures the MCP server with all tools.
@@ -83,6 +90,21 @@ func (s *FlashbacksMCPServer) ToolDefinitions() []llm.ToolDefinition {
 	}
 
 	return tools
+}
+
+// SetCurrentImagePath binds the image the active conversation refers to so
+// search tools can exclude it from their results. An empty path clears it.
+func (s *FlashbacksMCPServer) SetCurrentImagePath(imagePath string) {
+	s.currentImagePathMu.Lock()
+	defer s.currentImagePathMu.Unlock()
+	s.currentImagePath = imagePath
+}
+
+// getCurrentImagePath returns the bound conversation image path ("" when unset).
+func (s *FlashbacksMCPServer) getCurrentImagePath() string {
+	s.currentImagePathMu.Lock()
+	defer s.currentImagePathMu.Unlock()
+	return s.currentImagePath
 }
 
 // ExecuteTool runs a tool by name with the given arguments.

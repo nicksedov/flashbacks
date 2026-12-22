@@ -68,6 +68,11 @@ type ToolEventHandler func(event ToolEvent)
 type ToolProvider interface {
 	ToolDefinitions() []llm.ToolDefinition
 	ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (string, error)
+	// SetCurrentImagePath binds the image the conversation refers to so
+	// search tools can exclude it from their results (e.g. the semantic
+	// search used for "find similar images" must not return the source
+	// photo itself). An empty path clears the binding.
+	SetCurrentImagePath(imagePath string)
 }
 
 // Agent orchestrates conversational AI with MCP tool invocations.
@@ -226,6 +231,10 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 
 		// Add assistant message with tool calls to fullMessages
 		fullMessages = append(fullMessages, resp.Message)
+
+		// Bind the conversation's image so search tools can exclude it
+		// from their results (the source photo is never a "similar" match).
+		a.toolProvider.SetCurrentImagePath(conv.ImagePath)
 
 		// Execute each tool call
 		for _, tc := range resp.Message.ToolCalls {

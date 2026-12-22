@@ -929,6 +929,8 @@ export const translationsRu = {
   "chat.history": "История",
   "chat.history_empty": "Нет предыдущих диалогов для этого изображения",
   "chat.tokens_exhausted": "Достигнут лимит токенов. Начните новый диалог, чтобы продолжить.",
+  "chat.return_to_original": "Вернуться к исходному",
+  "chat.previewing_hint": "Показан результат поиска. Чат по-прежнему относится к исходному изображению.",
 
   // Аватар
   "avatar.title": "Аватар",

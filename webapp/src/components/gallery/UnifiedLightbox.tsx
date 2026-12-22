@@ -24,6 +24,7 @@ import {
   createPerson,
   fetchPeople,
   fetchPersonSuggestions,
+  fetchThumbnail,
   mergePeople,
   renamePerson,
   replaceEnhancement,
@@ -32,7 +33,7 @@ import {
 } from "@/api/endpoints"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { Camera, MapPin, MapPinPlus, Image as ImageIcon, Pencil, FileText } from "lucide-react"
+import { Camera, MapPin, MapPinPlus, Image as ImageIcon, Pencil, FileText, ArrowLeft } from "lucide-react"
 import { GeoSearchForm } from "./GeoSearchForm"
 import {
   CreatePersonDialog,
@@ -78,14 +79,24 @@ export function UnifiedLightbox({
   onNavigateNext,
 }: UnifiedLightboxProps) {
   const { t, language } = useTranslation()
-  
+  const [activeMode, setActiveMode] = useState<LightboxMode>(initialMode)
+  // A chat search result previewed in the image stage. Local to the lightbox
+  // session: discarded on host image change or close. The preview keeps its
+  // cached thumbnail once the full-size image fails to load (for example a
+  // stale search result whose file was deleted while its thumbnail remained).
+  const [preview, setPreview] = useState<{ path: string; fallbackUrl?: string } | null>(null)
+  const previewedPath = preview?.path ?? null
+  const previewFallbackUrl = preview?.fallbackUrl ?? null
+  const isPreviewing = previewedPath !== null && previewedPath !== imagePath
+
   // Keyboard navigation effect
   useEffect(() => {
-    if (!imagePath || imagePaths.length <= 1) return
-    
+    // Host navigation is suspended while a chat result is previewed.
+    if (!imagePath || imagePaths.length <= 1 || isPreviewing) return
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const currentIndex = imagePaths.indexOf(imagePath)
-      
+
       if (e.key === "ArrowLeft" && currentIndex > 0 && onNavigatePrev) {
         e.preventDefault()
         onNavigatePrev()
@@ -94,11 +105,10 @@ export function UnifiedLightbox({
         onNavigateNext()
       }
     }
-    
+
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [imagePath, imagePaths, onNavigatePrev, onNavigateNext])
-  const [activeMode, setActiveMode] = useState<LightboxMode>(initialMode)
+  }, [imagePath, imagePaths, onNavigatePrev, onNavigateNext, isPreviewing])
   const [internalShowGeoForm, setInternalShowGeoForm] = useState(false)
   const [standardImageLoaded, setStandardImageLoaded] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -157,6 +167,7 @@ export function UnifiedLightbox({
     setCreateFromFaceOpen(false)
     setRenameTarget(null)
     setNameConflict(null)
+    setPreview(null)
   }
 
   // Reset the enhancement-processing dedupe cache when the image changes.
@@ -492,6 +503,62 @@ export function UnifiedLightbox({
   // URLs
   const cacheParam = standardImageVersion > 0 ? { _t: standardImageVersion } : undefined
   const standardImageUrl = imagePath ? buildImageUrl(imagePath, "/api/image", cacheParam) : ""
+  // The default stage shows the previewed result while one is open; the
+  // cache-busting version belongs to the original image and is not applied.
+  // Once the full-size image fails to load, the cached thumbnail keeps the
+  // preview visible instead of snapping back to the original image.
+  const displayedImageUrl = isPreviewing && previewedPath
+    ? previewFallbackUrl ?? buildImageUrl(previewedPath, "/api/image")
+    : standardImageUrl
+
+  // Reset the load spinner when the displayed path changes (preview open/close,
+  // or the full-size preview falling back to its thumbnail).
+  const [prevDisplayedImageUrl, setPrevDisplayedImageUrl] = useState(displayedImageUrl)
+  if (displayedImageUrl !== prevDisplayedImageUrl) {
+    setPrevDisplayedImageUrl(displayedImageUrl)
+    setStandardImageLoaded(false)
+  }
+
+  const handlePreviewImage = useCallback(
+    (path: string) => {
+      // Activating the original image's own thumbnail is a no-op.
+      if (path === imagePath) return
+      setPreview({ path })
+      // Collapse the mobile detail sheet so the result is visible.
+      setPanelOpen(false)
+    },
+    [imagePath],
+  )
+
+  const handleReturnToOriginal = useCallback(() => {
+    setPreview(null)
+  }, [])
+
+  // The full-size image may be gone while the thumbnail cache still holds a
+  // copy (stale search result). Keep the preview open with the cached thumbnail
+  // and only discard it when no thumbnail can be shown either.
+  const handlePreviewImageError = useCallback(() => {
+    if (!preview || preview.path === imagePath) return
+    const failedPath = preview.path
+    if (preview.fallbackUrl) {
+      setPreview(null)
+      return
+    }
+    void fetchThumbnail(failedPath)
+      .then((response) => {
+        if (!response.thumbnail) throw new Error("No cached thumbnail available")
+        setPreview((current) =>
+          current && current.path === failedPath && !current.fallbackUrl
+            ? { ...current, fallbackUrl: response.thumbnail }
+            : current,
+        )
+      })
+      .catch(() => {
+        setPreview((current) =>
+          current && current.path === failedPath && !current.fallbackUrl ? null : current,
+        )
+      })
+  }, [imagePath, preview])
 
   const handleReplaceEnhancement = useCallback(async () => {
     if (!imagePath) return
@@ -540,6 +607,7 @@ export function UnifiedLightbox({
     resetTags()
     resetForImage("")
     setInternalShowGeoForm(false)
+    setPreview(null)
     onClose()
   }, [abortStream, resetOcr, resetTags, resetForImage, onClose])
 
@@ -588,6 +656,46 @@ export function UnifiedLightbox({
             handleImageLoad={handleImageLoad}
             className="flex-1 flex items-center justify-center relative h-full min-w-0 min-h-0"
           />
+        ) : isPreviewing ? (
+          <div className="flex-1 flex items-center justify-center bg-black min-h-[300px] min-w-0 h-full relative">
+            {!standardImageLoaded && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              </div>
+            )}
+            <img
+              src={displayedImageUrl}
+              alt={t("lightbox.alt")}
+              className={`max-w-full max-h-full object-contain ${standardImageLoaded ? "" : "invisible"}`}
+              onLoad={() => setStandardImageLoaded(true)}
+              onError={handlePreviewImageError}
+            />
+            {/* Floating panel over the image stage, top-right corner: the
+                preview hint text with the return button directly below it.
+                Offset below the close control (`right-2 top-2`) so the two
+                never overlap. z-40 keeps the panel above every sibling
+                overlay (mobile scrim z-10, chevrons/panel z-20, close
+                control z-30) so the image can never cover it. */}
+            <div
+              data-slot="chat-return-original"
+              role="group"
+              aria-label={t("chat.return_to_original")}
+              className="absolute right-2 top-16 z-40 flex w-60 max-w-[calc(100%-1rem)] flex-col items-stretch gap-2 rounded-lg bg-background/95 p-3 shadow ring-1 ring-border md:right-3 md:top-14"
+            >
+              <p className="text-xs text-muted-foreground">{t("chat.previewing_hint")}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-slot="chat-return-original-button"
+                className="w-full justify-center gap-1.5 text-xs font-medium"
+                onClick={handleReturnToOriginal}
+              >
+                <ArrowLeft className="h-4 w-4 shrink-0" />
+                {t("chat.return_to_original")}
+              </Button>
+            </div>
+          </div>
         ) : enhancedPath ? (
           <div className="flex-1 flex items-center justify-center bg-black min-h-[300px] min-w-0 h-full relative p-4">
             {imagePaths.length > 1 && (
@@ -625,7 +733,7 @@ export function UnifiedLightbox({
               </div>
             )}
             <img
-              src={standardImageUrl}
+              src={displayedImageUrl}
               alt={t("lightbox.alt")}
               className={`max-w-full max-h-full object-contain ${standardImageLoaded ? "" : "invisible"}`}
               onLoad={() => setStandardImageLoaded(true)}
@@ -663,6 +771,9 @@ export function UnifiedLightbox({
                 promptCacheHitTokens={promptCacheHitTokens}
                 promptCacheMissTokens={promptCacheMissTokens}
                 reasoningTokens={reasoningTokens}
+                isPreviewing={isPreviewing}
+                onPreviewImage={handlePreviewImage}
+                onReturnToOriginal={handleReturnToOriginal}
               />
             )}
             {activeMode === "exif" && (
@@ -796,6 +907,9 @@ function ChatPanelContent(props: {
   promptCacheHitTokens?: number
   promptCacheMissTokens?: number
   reasoningTokens?: number
+  isPreviewing?: boolean
+  onPreviewImage?: (path: string) => void
+  onReturnToOriginal?: () => void
 }) {
   return (
     <ChatPanel

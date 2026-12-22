@@ -30,6 +30,7 @@ const endpoints = vi.hoisted(() => ({
   mergePeople: vi.fn(),
   assignFaceToPerson: vi.fn(),
   createPerson: vi.fn(),
+  fetchThumbnail: vi.fn(),
 }))
 
 vi.mock("@/i18n", () => ({
@@ -104,6 +105,10 @@ vi.mock("@/hooks/useChatAgent", () => ({
 
 vi.mock("@/api/endpoints", () => endpoints)
 
+// LazyThumbnail fetches each tile's thumbnail; the mock keeps the tiles
+// resolving in tests without a server.
+endpoints.fetchThumbnail.mockResolvedValue({ thumbnail: "data:image/png;base64,AAA" })
+
 function enhancementMessage(): MockMessage {
   return {
     id: 1,
@@ -121,6 +126,7 @@ describe("UnifiedLightbox", () => {
   beforeEach(() => {
     chatState.messages = []
     dimensions.value = null
+    endpoints.fetchThumbnail.mockResolvedValue({ thumbnail: "data:image/png;base64,AAA" })
     endpoints.fetchImageFaces.mockReset()
     endpoints.fetchImageFaces.mockResolvedValue({ faces: [] })
     endpoints.fetchPeople.mockReset()
@@ -531,6 +537,467 @@ describe("UnifiedLightbox", () => {
     )
     expect(endpoints.renamePerson).not.toHaveBeenCalled()
     await waitFor(() => expect(document.querySelector('[data-slot="name-conflict"]')).toBeNull())
+  })
+})
+
+describe("UnifiedLightbox chat result preview", () => {
+  const searchMessage = {
+    id: 1,
+    role: "assistant",
+    content: "Found similar images",
+    toolCalls: [
+      {
+        name: "semantic_search",
+        result: JSON.stringify([{ path: "result.jpg" }, { path: "result2.jpg" }, { path: "original.jpg" }]),
+      },
+    ],
+  }
+
+  beforeEach(() => {
+    chatState.messages = []
+    dimensions.value = null
+    endpoints.fetchThumbnail.mockResolvedValue({ thumbnail: "data:image/png;base64,AAA" })
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  function renderWithSearch() {
+    chatState.messages = [searchMessage]
+    const onClose = vi.fn()
+    const onNavigatePrev = vi.fn()
+    const onNavigateNext = vi.fn()
+    const result = render(
+      <UnifiedLightbox
+        imagePath="original.jpg"
+        imagePaths={["original.jpg", "other.jpg"]}
+        onNavigatePrev={onNavigatePrev}
+        onNavigateNext={onNavigateNext}
+        onClose={onClose}
+      />
+    )
+    // Open the detail panel so the chat panel (with thumbnails) is visible.
+    fireEvent.click(screen.getByTestId("mobile-detail-toggle"))
+    // LazyThumbnail fetches are async; wait for the tiles to render.
+    return { ...result, onClose, onNavigatePrev, onNavigateNext }
+  }
+
+  function clickResultThumbnail() {
+    const thumb = document.querySelector('[data-slot="chat-result-thumbnail"]')
+    expect(thumb).not.toBeNull()
+    fireEvent.click(thumb as HTMLElement)
+  }
+
+  it("activating a result thumbnail shows its image in the stage", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+    })
+  })
+
+  it("activating a second result thumbnail while previewing switches the stage image", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-slot="chat-result-thumbnail"]').length).toBeGreaterThan(1)
+    })
+
+    // Open the first result in the stage.
+    const thumbs = document.querySelectorAll('[data-slot="chat-result-thumbnail"]')
+    fireEvent.click(thumbs[0] as HTMLElement)
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+    })
+
+    // While the preview is open, click another result thumbnail: the stage
+    // must switch to the newly selected image, not keep the old one.
+    const thumbsNow = document.querySelectorAll('[data-slot="chat-result-thumbnail"]')
+    const second = Array.from(thumbsNow).find((el) =>
+      el.getAttribute("aria-label") === "result2.jpg",
+    ) as HTMLElement | undefined
+    if (!second) throw new Error("second result thumbnail not found")
+    fireEvent.click(second)
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result2.jpg")
+    })
+  })
+
+  it("activating the original image's own thumbnail shows no return control", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    // Click the thumbnail of the original image itself (it must be a no-op).
+    const thumbs = document.querySelectorAll('[data-slot="chat-result-thumbnail"]')
+    const originalThumb = Array.from(thumbs).find((el) =>
+      el.getAttribute("aria-label") === "original.jpg",
+    ) as HTMLElement | undefined
+    if (!originalThumb) throw new Error("original image thumbnail not found")
+    fireEvent.click(originalThumb)
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+  })
+
+  it("the return control restores the original image", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+    })
+
+    const returnBtn = document.querySelector('[data-slot="chat-return-original-button"]')
+    expect(returnBtn).not.toBeNull()
+    fireEvent.click(returnBtn as HTMLElement)
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("original.jpg")
+      expect(stageImg.src).not.toContain("result.jpg")
+    })
+  })
+
+  it("shows the floating hint and return control over the stage while a result is previewed", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      const panel = document.querySelector('[data-slot="chat-return-original"]')
+      expect(panel).not.toBeNull()
+      // The accessible name is always present on the floating panel.
+      expect((panel as HTMLElement).getAttribute("aria-label")).toBe("chat.return_to_original")
+      // The panel (hint + return button) floats over the image stage
+      // (top-right corner), not in the chat panel.
+      const stage = screen.getByAltText("lightbox.alt").parentElement
+      expect(stage?.contains(panel)).toBe(true)
+      // The hint text and the return button are one unit: the button sits
+      // inside the same floating panel as the hint.
+      const hint = panel?.querySelector("p")
+      expect(hint?.textContent).toBe("chat.previewing_hint")
+      const button = panel?.querySelector('[data-slot="chat-return-original-button"]')
+      expect(button).not.toBeNull()
+      expect(button?.textContent).toContain("chat.return_to_original")
+    })
+  })
+
+  it("activating the floating return control removes it", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    const control = document.querySelector('[data-slot="chat-return-original-button"]') as HTMLElement
+    fireEvent.click(control)
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+  })
+
+  it("returning moves focus into the message list", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    const returnBtn = document.querySelector('[data-slot="chat-return-original-button"]') as HTMLElement
+    fireEvent.click(returnBtn)
+
+    await waitFor(() => {
+      // Focus should be on the messages container (tabIndex=-1)
+      const focused = document.activeElement
+      expect(focused?.getAttribute("tabindex")).toBe("-1")
+    })
+  })
+
+  it("opening a result image does not invoke host navigation", async () => {
+    const { onNavigatePrev, onNavigateNext } = renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(onNavigatePrev).not.toHaveBeenCalled()
+      expect(onNavigateNext).not.toHaveBeenCalled()
+    })
+  })
+
+  it("opening a result image keeps the conversation messages rendered", async () => {
+    renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      // The assistant message content should still be visible
+      expect(screen.getByText("Found similar images")).toBeTruthy()
+    })
+  })
+
+  it("changing the host image discards the preview", async () => {
+    const { rerender } = renderWithSearch()
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+    })
+
+    // Simulate the host changing the image
+    chatState.messages = []
+    rerender(
+      <UnifiedLightbox
+        imagePath="new-image.jpg"
+        imagePaths={["new-image.jpg"]}
+        onClose={vi.fn()}
+      />
+    )
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("new-image.jpg")
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+  })
+
+  it("reopening the lightbox after closing during a preview shows the original image", async () => {
+    // Closing must discard the preview even when the host keeps the same
+    // imagePath, so the component instance stays mounted across the close.
+    chatState.messages = [searchMessage]
+    const onClose = vi.fn()
+    const { rerender } = render(
+      <UnifiedLightbox
+        imagePath="original.jpg"
+        imagePaths={["original.jpg", "other.jpg"]}
+        onClose={onClose}
+      />
+    )
+    fireEvent.click(screen.getByTestId("mobile-detail-toggle"))
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-result-thumbnail"]')).not.toBeNull()
+    })
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    // Close the lightbox; the host hides it by keeping imagePath the same.
+    fireEvent.click(screen.getAllByRole("button", { name: /lightbox.close|Close/i })[0])
+    expect(onClose).toHaveBeenCalled()
+
+    // The preview is discarded: the stage shows the original image again and
+    // no return control remains.
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("original.jpg")
+      expect(stageImg.src).not.toContain("result.jpg")
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+
+    // Re-rendering with the same image keeps the original view (no stale preview).
+    rerender(
+      <UnifiedLightbox
+        imagePath="original.jpg"
+        imagePaths={["original.jpg", "other.jpg"]}
+        onClose={onClose}
+      />
+    )
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("original.jpg")
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+  })
+
+  it("a failing full-size preview stays open with the cached thumbnail", async () => {
+    renderWithSearch()
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    // The full-size image is gone (for example a stale search result), but the
+    // thumbnail cache still has the result image.
+    const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+    expect(stageImg.src).toContain("result.jpg")
+    fireEvent.error(stageImg)
+
+    await waitFor(() => {
+      const img = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(img.src).toBe("data:image/png;base64,AAA")
+      expect(img.src).not.toContain("original.jpg")
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+      expect(document.querySelector('[data-slot="chat-return-original-button"]')).not.toBeNull()
+    })
+  })
+
+  it("a failing preview image falls back to the original image when no thumbnail is available", async () => {
+    renderWithSearch()
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    // Neither the full-size image nor its cached thumbnail can be shown.
+    endpoints.fetchThumbnail.mockRejectedValue(new Error("thumbnail unavailable"))
+    const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+    expect(stageImg.src).toContain("result.jpg")
+    fireEvent.error(stageImg)
+
+    await waitFor(() => {
+      const img = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(img.src).toContain("original.jpg")
+      expect(document.querySelector('[data-slot="chat-return-original"]')).toBeNull()
+    })
+  })
+
+  it("hides the host chevrons while a result is previewed", async () => {
+    renderWithSearch()
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("lightbox-prev")).toBeNull()
+      expect(screen.queryByTestId("lightbox-next")).toBeNull()
+    })
+  })
+
+  it("arrow keys do not navigate the host while a result is previewed", async () => {
+    const { onNavigatePrev, onNavigateNext } = renderWithSearch()
+    clickResultThumbnail()
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="chat-return-original"]')).not.toBeNull()
+    })
+
+    fireEvent.keyDown(window, { key: "ArrowLeft" })
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+
+    expect(onNavigatePrev).not.toHaveBeenCalled()
+    expect(onNavigateNext).not.toHaveBeenCalled()
+  })
+
+  it("a result image replaces a pending enhancement comparison", async () => {
+    chatState.messages = [
+      {
+        id: 1,
+        role: "assistant",
+        toolCalls: [
+          {
+            name: "enhance_image_quality",
+            result: JSON.stringify({ enhancedPath: "enhanced.jpg", status: "pending_approval" }),
+          },
+          {
+            name: "semantic_search",
+            result: JSON.stringify([{ path: "result.jpg" }]),
+          },
+        ],
+      },
+    ]
+    render(
+      <UnifiedLightbox
+        imagePath="original.jpg"
+        imagePaths={["original.jpg"]}
+        onClose={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByTestId("mobile-detail-toggle"))
+
+    // Wait for the enhancement comparison to render
+    await waitFor(() => {
+      expect(screen.getByAltText("Enhanced")).toBeTruthy()
+    })
+
+    // Activate the result thumbnail
+    const thumb = document.querySelector('[data-slot="chat-result-thumbnail"]')
+    expect(thumb).not.toBeNull()
+    fireEvent.click(thumb as HTMLElement)
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+      // The enhancement comparison should not be visible
+      expect(screen.queryByAltText("Enhanced")).toBeNull()
+    })
+  })
+
+  it("returning from a preview restores the pending enhancement comparison", async () => {
+    chatState.messages = [
+      {
+        id: 1,
+        role: "assistant",
+        toolCalls: [
+          {
+            name: "enhance_image_quality",
+            result: JSON.stringify({ enhancedPath: "enhanced.jpg", status: "pending_approval" }),
+          },
+          {
+            name: "semantic_search",
+            result: JSON.stringify([{ path: "result.jpg" }]),
+          },
+        ],
+      },
+    ]
+    render(
+      <UnifiedLightbox
+        imagePath="original.jpg"
+        imagePaths={["original.jpg"]}
+        onClose={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByTestId("mobile-detail-toggle"))
+
+    await waitFor(() => {
+      expect(screen.getByAltText("Enhanced")).toBeTruthy()
+    })
+
+    const thumb = document.querySelector('[data-slot="chat-result-thumbnail"]')
+    fireEvent.click(thumb as HTMLElement)
+
+    await waitFor(() => {
+      const stageImg = screen.getByAltText("lightbox.alt") as HTMLImageElement
+      expect(stageImg.src).toContain("result.jpg")
+    })
+
+    const returnBtn = document.querySelector('[data-slot="chat-return-original-button"]') as HTMLElement
+    fireEvent.click(returnBtn)
+
+    await waitFor(() => {
+      // The enhancement comparison should be restored
+      expect(screen.getByAltText("Enhanced")).toBeTruthy()
+    })
   })
 })
 

@@ -713,11 +713,13 @@ func TestSanitizeChatMessages_MismatchedToolCallID(t *testing.T) {
 	}
 
 	result := SanitizeChatMessages(messages)
-	if len(result) != 3 {
-		t.Fatalf("expected 3 messages, got %d", len(result))
+	// The unanswered tool_call is stripped and the empty assistant message
+	// dropped, so only the user message and the system-converted tool row remain.
+	if len(result) != 2 {
+		t.Fatalf("expected 2 messages, got %d: %+v", len(result), result)
 	}
-	if result[2].Role != "system" {
-		t.Errorf("expected mismatched tool message converted to 'system', got %q", result[2].Role)
+	if result[1].Role != "system" {
+		t.Errorf("expected mismatched tool message converted to 'system', got %q", result[1].Role)
 	}
 }
 
@@ -748,8 +750,9 @@ func TestSanitizeChatMessages_MultipleToolCalls(t *testing.T) {
 	}
 }
 
-// A tool message that appears BEFORE its assistant tool_call (legacy rows
-// persisted in the old order) must still be treated as an orphan.
+// Legacy rows were persisted as tool(result) BEFORE assistant(tool_calls).
+// The result must become system text and the tool_call must lose its call,
+// so neither side of the pairing rule is violated (GigaChat 422 both ways).
 func TestSanitizeChatMessages_ToolResultBeforeAssistantToolCall(t *testing.T) {
 	messages := []llm.ChatMessage{
 		{Role: "user", Content: "Find info about this airport"},
@@ -764,11 +767,92 @@ func TestSanitizeChatMessages_ToolResultBeforeAssistantToolCall(t *testing.T) {
 	}
 
 	result := SanitizeChatMessages(messages)
-	if len(result) != 3 {
-		t.Fatalf("expected 3 messages, got %d", len(result))
+	assertNoUnpairedToolMessages(t, result)
+	if len(result) != 2 {
+		t.Fatalf("expected 2 messages, got %d: %+v", len(result), result)
 	}
 	if result[1].Role != "system" || !strings.Contains(result[1].Content, "[orphan tool result]") {
 		t.Errorf("expected out-of-order tool message converted to 'system', got %+v", result[1])
+	}
+}
+
+// Reproduces the production conversation 1978 shape: several legacy
+// tool→assistant(tool_calls) pairs followed by a plain assistant answer.
+func TestSanitizeChatMessages_LegacySwappedHistory(t *testing.T) {
+	messages := []llm.ChatMessage{
+		{Role: "user", Content: "Describe this image"},
+		{Role: "tool", Content: "airport, terminal", ToolCallID: "call_a"},
+		{
+			Role:      "assistant",
+			Content:   "",
+			ToolCalls: []llm.ToolCall{{ID: "call_a", Name: "generate_tags", Arguments: json.RawMessage(`{}`)}},
+		},
+		{Role: "tool", Content: "airport, sign", ToolCallID: "call_b"},
+		{
+			Role:      "assistant",
+			Content:   "",
+			ToolCalls: []llm.ToolCall{{ID: "call_b", Name: "generate_tags", Arguments: json.RawMessage(`{}`)}},
+		},
+		{Role: "assistant", Content: "It is an airport at night."},
+		{Role: "user", Content: "Find info about this airport"},
+	}
+
+	result := SanitizeChatMessages(messages)
+	assertNoUnpairedToolMessages(t, result)
+	// Both legacy tool rows survive as system text; the two empty assistant
+	// tool_call messages are dropped.
+	if len(result) != 5 {
+		t.Fatalf("expected 5 messages, got %d: %+v", len(result), result)
+	}
+	if result[0].Role != "user" || result[0].Content != "Describe this image" {
+		t.Errorf("unexpected first message: %+v", result[0])
+	}
+	for _, i := range []int{1, 2} {
+		if result[i].Role != "system" || !strings.Contains(result[i].Content, "[orphan tool result]") {
+			t.Errorf("expected orphan tool result at index %d, got %+v", i, result[i])
+		}
+	}
+	if result[3].Role != "assistant" || result[3].Content != "It is an airport at night." {
+		t.Errorf("expected plain assistant answer at index 3, got %+v", result[3])
+	}
+	if result[4].Role != "user" || result[4].Content != "Find info about this airport" {
+		t.Errorf("unexpected last message: %+v", result[4])
+	}
+}
+
+// assertNoUnpairedToolMessages checks the strict provider contract on a
+// sanitized history: every assistant tool_call has a following tool result and
+// every tool message answers the immediately preceding assistant tool_call.
+func assertNoUnpairedToolMessages(t *testing.T, messages []llm.ChatMessage) {
+	t.Helper()
+	for i, m := range messages {
+		switch m.Role {
+		case "assistant":
+			pending := make(map[string]bool, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				pending[tc.ID] = true
+			}
+			for j := i + 1; j < len(messages) && messages[j].Role == "tool"; j++ {
+				delete(pending, messages[j].ToolCallID)
+			}
+			if len(pending) > 0 {
+				t.Errorf("assistant at %d has unanswered tool_calls %v: %+v", i, pending, messages)
+			}
+		case "tool":
+			if i == 0 || messages[i-1].Role != "assistant" {
+				t.Errorf("tool message at %d is not preceded by an assistant message: %+v", i, messages)
+				continue
+			}
+			matched := false
+			for _, tc := range messages[i-1].ToolCalls {
+				if tc.ID == m.ToolCallID {
+					matched = true
+				}
+			}
+			if !matched {
+				t.Errorf("tool message at %d answers no preceding tool_call: %+v", i, messages)
+			}
+		}
 	}
 }
 

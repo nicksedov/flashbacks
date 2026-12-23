@@ -384,24 +384,49 @@ func findSafeSummarizeSplit(messages []domain.ConversationMessage, splitIdx int)
 }
 
 // SanitizeChatMessages removes or fixes messages that would cause API errors.
-// Specifically, it ensures every "tool" role message has a preceding
-// "assistant" message with a matching tool_call ID. Orphan tool messages
-// (those without a matching preceding assistant tool_call) are converted
-// to "system" role messages so they don't break the API contract.
+// Strict providers (GigaChat) require an assistant tool_call and its tool
+// result to be paired: the assistant message listing tool_calls must be
+// immediately followed by one "tool" message per call. A tool message without
+// its assistant call is converted to "system"; an assistant tool_call without
+// its result is stripped (and the message dropped when it carries no text).
 func SanitizeChatMessages(messages []llm.ChatMessage) []llm.ChatMessage {
-	// IDs are collected only from assistant messages already emitted, so a
-	// "tool" message placed before its assistant tool_call (legacy rows) is
-	// still treated as an orphan.
-	toolCallIDs := make(map[string]bool)
-	cleaned := make([]llm.ChatMessage, 0, len(messages))
-	for _, m := range messages {
-		if m.Role == "assistant" {
-			for _, tc := range m.ToolCalls {
-				toolCallIDs[tc.ID] = true
+	// Pairing is resolved on the original slice first, so both halves of the
+	// contract are fixed from the same view of it.
+	keptCalls := make(map[int][]llm.ToolCall) // assistant index -> answered calls
+	answered := make(map[int]bool)            // tool message index -> paired
+	for i, m := range messages {
+		if m.Role != "assistant" || len(m.ToolCalls) == 0 {
+			continue
+		}
+		results := make(map[string]int) // tool_call_id -> following tool message index
+		for j := i + 1; j < len(messages) && messages[j].Role == "tool"; j++ {
+			if id := messages[j].ToolCallID; id != "" {
+				if _, ok := results[id]; !ok {
+					results[id] = j
+				}
 			}
 		}
-		if m.Role == "tool" {
-			if m.ToolCallID == "" || !toolCallIDs[m.ToolCallID] {
+		for _, tc := range m.ToolCalls {
+			if j, ok := results[tc.ID]; ok && tc.ID != "" {
+				keptCalls[i] = append(keptCalls[i], tc)
+				answered[j] = true
+			}
+		}
+	}
+
+	cleaned := make([]llm.ChatMessage, 0, len(messages))
+	for i, m := range messages {
+		switch {
+		case m.Role == "assistant" && len(m.ToolCalls) > 0:
+			calls := keptCalls[i]
+			if len(calls) == 0 && m.Content == "" {
+				// Unanswered tool_call with no text: nothing worth sending.
+				continue
+			}
+			m.ToolCalls = calls
+			cleaned = append(cleaned, m)
+		case m.Role == "tool":
+			if !answered[i] {
 				// Orphan tool message: convert to system to preserve context
 				// without violating the API contract.
 				cleaned = append(cleaned, llm.ChatMessage{
@@ -410,8 +435,10 @@ func SanitizeChatMessages(messages []llm.ChatMessage) []llm.ChatMessage {
 				})
 				continue
 			}
+			cleaned = append(cleaned, m)
+		default:
+			cleaned = append(cleaned, m)
 		}
-		cleaned = append(cleaned, m)
 	}
 
 	return cleaned

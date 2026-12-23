@@ -2599,15 +2599,18 @@ export interface components {
         ChatMessageDTO: {
             id?: number;
             /** @enum {string} */
-            role?: "user" | "assistant" | "system";
+            role?: "user" | "assistant" | "system" | "tool";
             content?: string;
             toolCalls?: components["schemas"]["ToolCallInfo"][];
             /** Format: date-time */
             createdAt?: string;
         };
         ToolCallInfo: {
+            id?: string;
             name?: string;
-            arguments?: Record<string, never>;
+            arguments?: string;
+            /** @description Tool output. Populated in history responses, where the server merges stored tool results into the assistant message. */
+            result?: string;
         };
         SendMessageRequest: {
             content: string;
@@ -5159,7 +5162,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description List of messages */
+            /** @description List of messages. Stored tool invocations are merged into the assistant message that requested them: each toolCalls entry carries the tool result, and the stored "tool" result messages are folded into that assistant message and omitted from the list. */
             200: {
                 headers: {
                     [name: string]: unknown;

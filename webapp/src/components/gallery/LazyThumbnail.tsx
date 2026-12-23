@@ -8,6 +8,13 @@ interface LazyThumbnailProps {
   fileName: string
   /** Icon shown while loading. */
   loadingIcon?: "image" | "spinner"
+  /**
+   * Reports whether the thumbnail could be resolved. Called once per path
+   * after the fetch settles: `true` on success, `false` on failure. Parents
+   * use it to drop tiles whose thumbnail can never be shown (deleted file
+   * without a cached thumbnail).
+   */
+  onResolution?: (path: string, ok: boolean) => void
 }
 
 /**
@@ -22,6 +29,7 @@ export const LazyThumbnail = memo(function LazyThumbnail({
   path,
   fileName,
   loadingIcon = "image",
+  onResolution,
 }: LazyThumbnailProps) {
   const [src, setSrc] = useState<string | null>(null)
   const [visible, setVisible] = useState(false)
@@ -45,13 +53,16 @@ export const LazyThumbnail = memo(function LazyThumbnail({
     let cancelled = false
     fetchThumbnail(path)
       .then((res) => {
-        if (!cancelled) setSrc(res.thumbnail)
+        if (cancelled) return
+        setSrc(res.thumbnail)
+        onResolution?.(path, true)
       })
       .catch(() => {
         // leave blank on error
+        if (!cancelled) onResolution?.(path, false)
       })
     return () => { cancelled = true }
-  }, [visible, path])
+  }, [visible, path, onResolution])
 
   return (
     <div ref={sentinelRef} className="w-full h-full">

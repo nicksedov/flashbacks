@@ -35,8 +35,11 @@ type ChatMessageDTO struct {
 	CreatedAt string         `json:"createdAt"`
 }
 
-// ToolCallInfo describes a tool invocation for the frontend.
+// ToolCallInfo describes a tool invocation for the frontend. Result carries
+// the tool output; it is populated when the server merges stored tool results
+// into the assistant message for history responses.
 type ToolCallInfo struct {
+	ID        string `json:"id,omitempty"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 	Result    string `json:"result"`

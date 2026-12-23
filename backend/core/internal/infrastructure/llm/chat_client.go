@@ -18,6 +18,9 @@ type ToolCall struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
+	// Result carries the tool output. It is not sent to LLM providers
+	// (populated only server-side when merging history for the API).
+	Result string `json:"result,omitempty"`
 }
 
 // ToolDefinition describes an available tool to the LLM using JSON Schema for parameters.

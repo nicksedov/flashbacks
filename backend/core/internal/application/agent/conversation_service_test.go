@@ -835,3 +835,72 @@ func TestFindSafeSummarizeSplit_ToolPairSafe(t *testing.T) {
 		t.Errorf("expected split at 2 (tool pair intact in keep), got %d", split)
 	}
 }
+
+func TestMergeToolResults_MergesByID(t *testing.T) {
+	toolCallsJSON := `[{"id":"call_1","name":"semantic_search","arguments":{}},{"id":"call_2","name":"search_by_date","arguments":{}}]`
+	messages := []domain.ConversationMessage{
+		{Role: "user", Content: "find cats"},
+		{Role: "assistant", Content: "", ToolCallsJSON: toolCallsJSON},
+		{Role: "tool", Content: `{"images":[{"path":"b.jpg"}]}`, ToolCallID: "call_2"},
+		{Role: "tool", Content: `{"images":[{"path":"a.jpg"}]}`, ToolCallID: "call_1"},
+		{Role: "assistant", Content: "Found 2 images"},
+	}
+
+	merged := MergeToolResults(messages)
+	if len(merged) != 3 {
+		t.Fatalf("expected 3 messages after folding tool rows, got %d", len(merged))
+	}
+
+	var toolCalls []llm.ToolCall
+	if err := json.Unmarshal([]byte(merged[1].ToolCallsJSON), &toolCalls); err != nil {
+		t.Fatalf("failed to unmarshal merged tool calls: %v", err)
+	}
+	if len(toolCalls) != 2 {
+		t.Fatalf("expected 2 tool calls, got %d", len(toolCalls))
+	}
+	// Results must be matched by ID, not by row order.
+	if toolCalls[0].Result != `{"images":[{"path":"a.jpg"}]}` {
+		t.Errorf("call_1 result mismatch: %q", toolCalls[0].Result)
+	}
+	if toolCalls[1].Result != `{"images":[{"path":"b.jpg"}]}` {
+		t.Errorf("call_2 result mismatch: %q", toolCalls[1].Result)
+	}
+	if merged[2].Role != "assistant" || merged[2].Content != "Found 2 images" {
+		t.Errorf("final assistant message not preserved: %+v", merged[2])
+	}
+}
+
+func TestMergeToolResults_LegacyPositionalFallback(t *testing.T) {
+	toolCallsJSON := `[{"name":"semantic_search","arguments":{}}]`
+	messages := []domain.ConversationMessage{
+		{Role: "assistant", Content: "", ToolCallsJSON: toolCallsJSON},
+		{Role: "tool", Content: "result-1", ToolCallID: ""},
+	}
+
+	merged := MergeToolResults(messages)
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 message after folding, got %d", len(merged))
+	}
+	var toolCalls []llm.ToolCall
+	if err := json.Unmarshal([]byte(merged[0].ToolCallsJSON), &toolCalls); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	if len(toolCalls) != 1 || toolCalls[0].Result != "result-1" {
+		t.Errorf("expected positional merge of result-1, got %+v", toolCalls)
+	}
+}
+
+func TestMergeToolResults_KeepsUnmatchedToolRows(t *testing.T) {
+	messages := []domain.ConversationMessage{
+		{Role: "assistant", Content: "orphan result"},
+		{Role: "tool", Content: "stray result", ToolCallID: "missing"},
+	}
+
+	merged := MergeToolResults(messages)
+	if len(merged) != 2 {
+		t.Fatalf("expected unmatched tool row to be returned as-is, got %d messages", len(merged))
+	}
+	if merged[1].Role != "tool" || merged[1].Content != "stray result" {
+		t.Errorf("unmatched tool row altered: %+v", merged[1])
+	}
+}

@@ -1664,3 +1664,15 @@ scopes:
     ai-chat-image-navigation.overflow-collapses-results:
       evidence:
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > collapses back to the first eight thumbnails when the expanded control is activated
+    ai-chat-image-navigation.history-merges-tool-results:
+      evidence:
+        - go::./internal/application/agent::TestMergeToolResults_MergesByID
+        - go::./internal/application/agent::TestMergeToolResults_LegacyPositionalFallback
+        - go::./internal/application/agent::TestMergeToolResults_KeepsUnmatchedToolRows
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > renders tool summaries and thumbnails for a merged history message
+    ai-chat-image-navigation.empty-assistant-bubble-hidden:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > does not render a bubble for an empty assistant message without tool results
+    ai-chat-image-navigation.thumbnails-for-resolvable-files:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > drops thumbnails whose file no longer resolves to a thumbnail

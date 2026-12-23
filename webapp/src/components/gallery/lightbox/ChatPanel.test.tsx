@@ -1,11 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, fireEvent } from "@testing-library/react"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { ChatPanel } from "./ChatPanel"
+import { fetchThumbnail } from "@/api/endpoints"
 import type { ChatMessage } from "@/types"
 
 vi.mock("@/i18n", () => ({
   useTranslation: () => ({ t: (key: string) => key, language: "en" }),
 }))
+
+vi.mock("@/api/endpoints", () => ({
+  fetchThumbnail: vi.fn(),
+}))
+
+const mockedFetchThumbnail = vi.mocked(fetchThumbnail)
 
 const searchMessage: ChatMessage = {
   id: 1,
@@ -65,6 +72,12 @@ describe("ChatPanel", () => {
   beforeEach(() => {
     // jsdom does not implement scrollIntoView, which ChatPanel calls on mount.
     Element.prototype.scrollIntoView = vi.fn()
+    mockedFetchThumbnail.mockReset()
+    mockedFetchThumbnail.mockResolvedValue({ thumbnail: "data:image/jpeg;base64,abc" })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
   })
 
   it("activating a result thumbnail calls onPreviewImage with its path", () => {
@@ -97,6 +110,102 @@ describe("ChatPanel", () => {
 
     fireEvent.click(thumbnails[1])
     expect(onPreviewImage).toHaveBeenCalledWith("result2.jpg")
+  })
+})
+
+describe("ChatPanel reloaded history rendering", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn()
+    mockedFetchThumbnail.mockReset()
+    mockedFetchThumbnail.mockResolvedValue({ thumbnail: "data:image/jpeg;base64,abc" })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const renderPanel = (messages: ChatMessage[]) =>
+    render(
+      <ChatPanel
+        messages={messages}
+        isStreaming={false}
+        error={null}
+        hasConversation={true}
+        imagePath="original.jpg"
+        tokenCount={0}
+        maxTokens={100}
+        isTokenLimitReached={false}
+        conversations={[]}
+        onSendMessage={vi.fn()}
+        onAbortStream={vi.fn()}
+        onNewConversation={vi.fn()}
+        onDeleteConversation={vi.fn()}
+        onLoadConversation={vi.fn()}
+        onPreviewImage={vi.fn()}
+      />,
+    )
+
+  it("renders tool summaries and thumbnails for a merged history message", async () => {
+    const { container } = renderPanel([searchMessage])
+
+    // The tool summary is rendered (has a result), and both result
+    // thumbnails are present with their preview controls.
+    expect(container.textContent).toContain("chat.tool_semantic_search")
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-slot="chat-result-thumbnail"]')).toHaveLength(2)
+    })
+  })
+
+  it("does not render a bubble for an empty assistant message without tool results", () => {
+    const emptyAssistant: ChatMessage = {
+      id: 10,
+      role: "assistant",
+      content: "",
+      toolCalls: [{ name: "semantic_search", arguments: "{}", result: "" }],
+      createdAt: "2024-01-01T00:00:00Z",
+    }
+    const { container } = renderPanel([
+      { id: 11, role: "user", content: "hello", createdAt: "2024-01-01T00:00:00Z" },
+      emptyAssistant,
+    ])
+
+    // Only the user bubble is rendered; the empty assistant message is skipped.
+    const bubbles = container.querySelectorAll(".rounded-lg.px-3.py-2")
+    expect(bubbles).toHaveLength(1)
+    expect(container.textContent).toContain("hello")
+    expect(container.textContent).not.toContain("chat.tool_semantic_search")
+  })
+
+  it("drops thumbnails whose file no longer resolves to a thumbnail", async () => {
+    const message: ChatMessage = {
+      id: 12,
+      role: "assistant",
+      content: "Results",
+      toolCalls: [
+        {
+          name: "semantic_search",
+          arguments: "{}",
+          result: JSON.stringify([
+            { path: "exists.jpg", score: 0.9 },
+            { path: "deleted.jpg", score: 0.8 },
+          ]),
+        },
+      ],
+      createdAt: "2024-01-01T00:00:00Z",
+    }
+    mockedFetchThumbnail.mockImplementation((path: string) =>
+      path === "deleted.jpg"
+        ? Promise.reject(new Error("not found"))
+        : Promise.resolve({ thumbnail: "data:image/jpeg;base64,abc" }),
+    )
+
+    const { container } = renderPanel([message])
+
+    await waitFor(() => {
+      const thumbnails = container.querySelectorAll('[data-slot="chat-result-thumbnail"]')
+      expect(thumbnails).toHaveLength(1)
+    })
+    expect(container.querySelector('[data-slot="chat-result-thumbnail"]')?.getAttribute("title")).toBe("exists.jpg")
   })
 })
 

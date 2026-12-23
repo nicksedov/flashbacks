@@ -129,8 +129,13 @@ func (s *Server) handleGetMessages(c *gin.Context) {
 		return
 	}
 
-	result := make([]dto.ChatMessageDTO, len(messages))
-	for i, msg := range messages {
+	// Fold each assistant message's stored tool calls with the "tool" role
+	// result rows that follow them, so history renders the same merged
+	// toolCalls[].result shape the live streaming session builds.
+	messages = agent.MergeToolResults(messages)
+
+	result := make([]dto.ChatMessageDTO, 0, len(messages))
+	for _, msg := range messages {
 		d := dto.ChatMessageDTO{
 			ID:        msg.ID,
 			Role:      msg.Role,
@@ -146,7 +151,7 @@ func (s *Server) handleGetMessages(c *gin.Context) {
 			}
 		}
 
-		result[i] = d
+		result = append(result, d)
 	}
 
 	c.JSON(http.StatusOK, result)

@@ -136,6 +136,19 @@ function MessageBubble({
 
   if (!isUser && !isAssistant) return null
 
+  // A tool call row is renderable once its result has arrived; entries
+  // without one carry nothing the user can see or act on.
+  const visibleToolCalls = (message.toolCalls ?? []).filter((tc) => tc.result)
+  const hasContent = !!message.content
+  // The live streaming placeholder keeps its bubble (and thinking
+  // indicator) while empty; a reloaded empty assistant message renders
+  // nothing instead of an empty bubble.
+  const isStreamingPlaceholder = isAssistant && isStreaming
+
+  if (!isUser && !hasContent && visibleToolCalls.length === 0 && !isStreamingPlaceholder) {
+    return null
+  }
+
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"} mb-3`}>
       <div
@@ -146,9 +159,9 @@ function MessageBubble({
         }`}
       >
         {/* Tool calls */}
-        {message.toolCalls && message.toolCalls.length > 0 && (
+        {visibleToolCalls.length > 0 && (
           <div className="space-y-1 mb-2">
-            {message.toolCalls.map((tc, i) => (
+            {visibleToolCalls.map((tc, i) => (
               <ToolCallItem key={i} toolCall={tc} isStreaming={isStreaming} />
             ))}
           </div>
@@ -205,17 +218,37 @@ function extractImagePaths(message: ChatMessage): string[] {
   return paths
 }
 
-function ThumbnailItem({ path }: { path: string }) {
+function ThumbnailItem({ path, onResolution }: { path: string; onResolution?: (path: string, ok: boolean) => void }) {
   return (
-    <LazyThumbnail path={path} fileName={path.split("/").pop() || path} loadingIcon="spinner" />
+    <LazyThumbnail
+      path={path}
+      fileName={path.split("/").pop() || path}
+      loadingIcon="spinner"
+      onResolution={onResolution}
+    />
   )
 }
 
 function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreviewImage?: (path: string) => void }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  if (paths.length === 0) return null
-  const display = expanded ? paths : paths.slice(0, 8)
+  // Result files whose thumbnail cannot be resolved at all (deleted file
+  // without a cached thumbnail) are dropped instead of rendered as empty
+  // tiles. Unresolved-until-loaded files stay visible.
+  const [failedPaths, setFailedPaths] = useState<ReadonlySet<string>>(new Set())
+  const handleResolution = useCallback((path: string, ok: boolean) => {
+    if (ok) return
+    setFailedPaths((prev) => {
+      if (prev.has(path)) return prev
+      const next = new Set(prev)
+      next.add(path)
+      return next
+    })
+  }, [])
+
+  const resolvablePaths = paths.filter((path) => !failedPaths.has(path))
+  if (resolvablePaths.length === 0) return null
+  const display = expanded ? resolvablePaths : resolvablePaths.slice(0, 8)
 
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
@@ -227,7 +260,7 @@ function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreview
               key={i}
               className="w-14 h-14 rounded overflow-hidden border border-border/50 bg-muted/30 shrink-0"
             >
-              <ThumbnailItem path={path} />
+              <ThumbnailItem path={path} onResolution={handleResolution} />
             </div>
           )
         }
@@ -243,11 +276,11 @@ function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreview
             className="p-0 w-14 h-14 rounded overflow-hidden border border-border/50 bg-muted/30 shrink-0"
             onClick={() => onPreviewImage(path)}
           >
-            <ThumbnailItem path={path} />
+            <ThumbnailItem path={path} onResolution={handleResolution} />
           </Button>
         )
       })}
-      {paths.length > 8 && (
+      {resolvablePaths.length > 8 && (
         <Button
           type="button"
           variant="ghost"
@@ -257,7 +290,7 @@ function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreview
             expanded
               ? "chat.show_less_results"
               : "chat.show_more_results",
-            { count: paths.length - 8 },
+            { count: resolvablePaths.length - 8 },
           )}
           className={`w-14 h-14 rounded border border-border/50 bg-muted/30 text-muted-foreground shrink-0 flex-col gap-0.5 ${
             expanded ? "" : "text-xs"
@@ -267,7 +300,7 @@ function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreview
           {expanded ? (
             <ChevronUp className="h-4 w-4" />
           ) : (
-            <span>+{paths.length - 8}</span>
+            <span>+{resolvablePaths.length - 8}</span>
           )}
         </Button>
       )}

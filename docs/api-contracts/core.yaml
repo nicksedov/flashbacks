@@ -1861,7 +1861,11 @@ paths:
             type: integer
       responses:
         "200":
-          description: List of messages
+          description: >
+            List of messages. Stored tool invocations are merged into the
+            assistant message that requested them: each toolCalls entry
+            carries the tool result, and the stored "tool" result messages
+            are folded into that assistant message and omitted from the list.
           content:
             application/json:
               schema:
@@ -3768,7 +3772,7 @@ components:
           type: integer
         role:
           type: string
-          enum: [user, assistant, system]
+          enum: [user, assistant, system, tool]
         content:
           type: string
         toolCalls:
@@ -3782,10 +3786,17 @@ components:
     ToolCallInfo:
       type: object
       properties:
+        id:
+          type: string
         name:
           type: string
         arguments:
-          type: object
+          type: string
+        result:
+          type: string
+          description: >
+            Tool output. Populated in history responses, where the server
+            merges stored tool results into the assistant message.
 
     SendMessageRequest:
       type: object

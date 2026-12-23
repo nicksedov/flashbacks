@@ -419,6 +419,78 @@ func SanitizeChatMessages(messages []llm.ChatMessage) []llm.ChatMessage {
 	return cleaned
 }
 
+// MergeToolResults pairs each assistant message's stored tool calls with the
+// "tool" role result messages that follow them and returns the merged
+// message list for API responses. A tool result is matched to its call by
+// ToolCallID == tool call ID; when the stored calls carry no IDs (legacy
+// rows), consecutive tool messages are paired positionally. Merged tool
+// messages are folded into the assistant message's ToolCallsJSON and omitted
+// from the result; unmatched tool messages are returned as-is so no stored
+// data is hidden.
+func MergeToolResults(messages []domain.ConversationMessage) []domain.ConversationMessage {
+	merged := make([]domain.ConversationMessage, 0, len(messages))
+	for i := 0; i < len(messages); i++ {
+		msg := messages[i]
+		if msg.Role != "assistant" || msg.ToolCallsJSON == "" {
+			merged = append(merged, msg)
+			continue
+		}
+
+		var toolCalls []llm.ToolCall
+		if err := json.Unmarshal([]byte(msg.ToolCallsJSON), &toolCalls); err != nil {
+			merged = append(merged, msg)
+			continue
+		}
+
+		// Collect the following tool result rows.
+		byID := make(map[string]string)
+		var ordered []domain.ConversationMessage
+		j := i + 1
+		for j < len(messages) && messages[j].Role == "tool" {
+			byID[messages[j].ToolCallID] = messages[j].Content
+			ordered = append(ordered, messages[j])
+			j++
+		}
+
+		// Fill each call's result: by ID first, positional fallback for
+		// legacy rows without IDs.
+		hasIDs := false
+		for _, tc := range toolCalls {
+			if tc.ID != "" {
+				hasIDs = true
+				break
+			}
+		}
+		used := make(map[int]bool)
+		pos := 0
+		for idx := range toolCalls {
+			tc := &toolCalls[idx]
+			if hasIDs && tc.ID != "" {
+				if result, ok := byID[tc.ID]; ok {
+					tc.Result = result
+					continue
+				}
+			}
+			for pos < len(ordered) && used[pos] {
+				pos++
+			}
+			if pos < len(ordered) {
+				used[pos] = true
+				tc.Result = ordered[pos].Content
+				pos++
+			}
+		}
+
+		toolCallsJSON, err := json.Marshal(toolCalls)
+		if err == nil {
+			msg.ToolCallsJSON = string(toolCallsJSON)
+		}
+		merged = append(merged, msg)
+		i += len(ordered)
+	}
+	return merged
+}
+
 // truncateUTF8 truncates a string to a maximum number of runes (not bytes),
 // appending "..." if truncated. This ensures valid UTF-8 is never broken
 // mid-character.

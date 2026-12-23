@@ -890,6 +890,44 @@ func TestMergeToolResults_LegacyPositionalFallback(t *testing.T) {
 	}
 }
 
+// TestMergeToolResults_StoredShapeRoundTripsToDTO guards the exact shape the
+// handler must survive: persisted ToolCallsJSON carries arguments as a raw
+// JSON object (json.RawMessage marshalled by agent.go), and the merged
+// re-marshal must keep that shape while filling result.
+func TestMergeToolResults_StoredShapeRoundTripsToDTO(t *testing.T) {
+	stored, err := json.Marshal([]llm.ToolCall{
+		{ID: "call_1", Name: "semantic_search", Arguments: json.RawMessage(`{"query":"cat","limit":5}`)},
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal stored tool calls: %v", err)
+	}
+	messages := []domain.ConversationMessage{
+		{Role: "assistant", Content: "", ToolCallsJSON: string(stored)},
+		{Role: "tool", Content: `{"images":[{"path":"a.jpg"}]}`, ToolCallID: "call_1"},
+	}
+
+	merged := MergeToolResults(messages)
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 merged message, got %d", len(merged))
+	}
+
+	// The handler unmarshals the merged JSON into llm.ToolCall and maps it
+	// into the DTO; both steps must succeed on the stored shape.
+	var restored []llm.ToolCall
+	if err := json.Unmarshal([]byte(merged[0].ToolCallsJSON), &restored); err != nil {
+		t.Fatalf("handler-style unmarshal failed on merged JSON: %v", err)
+	}
+	if len(restored) != 1 {
+		t.Fatalf("expected 1 tool call, got %d", len(restored))
+	}
+	if restored[0].Result != `{"images":[{"path":"a.jpg"}]}` {
+		t.Errorf("result not merged: %q", restored[0].Result)
+	}
+	if string(restored[0].Arguments) != `{"query":"cat","limit":5}` {
+		t.Errorf("arguments shape changed: %s", restored[0].Arguments)
+	}
+}
+
 func TestMergeToolResults_KeepsUnmatchedToolRows(t *testing.T) {
 	messages := []domain.ConversationMessage{
 		{Role: "assistant", Content: "orphan result"},

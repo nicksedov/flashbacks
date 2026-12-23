@@ -1669,6 +1669,7 @@ scopes:
         - go::./internal/application/agent::TestMergeToolResults_MergesByID
         - go::./internal/application/agent::TestMergeToolResults_LegacyPositionalFallback
         - go::./internal/application/agent::TestMergeToolResults_KeepsUnmatchedToolRows
+        - go::./internal/application/agent::TestMergeToolResults_StoredShapeRoundTripsToDTO
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > renders tool summaries and thumbnails for a merged history message
     ai-chat-image-navigation.empty-assistant-bubble-hidden:
       evidence:

@@ -143,10 +143,25 @@ func (s *Server) handleGetMessages(c *gin.Context) {
 			CreatedAt: msg.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		}
 
-		// Parse tool calls from JSON
+		// Parse tool calls from JSON. Stored arguments are raw JSON objects
+		// (json.RawMessage), so they are stringified into the DTO's string
+		// field instead of failing the whole unmarshal.
 		if msg.ToolCallsJSON != "" {
-			var toolCalls []dto.ToolCallInfo
-			if err := json.Unmarshal([]byte(msg.ToolCallsJSON), &toolCalls); err == nil {
+			var stored []llm.ToolCall
+			if err := json.Unmarshal([]byte(msg.ToolCallsJSON), &stored); err == nil {
+				toolCalls := make([]dto.ToolCallInfo, 0, len(stored))
+				for _, tc := range stored {
+					args := string(tc.Arguments)
+					if len(tc.Arguments) == 0 {
+						args = "{}"
+					}
+					toolCalls = append(toolCalls, dto.ToolCallInfo{
+						ID:        tc.ID,
+						Name:      tc.Name,
+						Arguments: args,
+						Result:    tc.Result,
+					})
+				}
 				d.ToolCalls = toolCalls
 			}
 		}

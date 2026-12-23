@@ -1,12 +1,14 @@
 package imaging
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/flashbacks/core/internal/domain"
 	"github.com/flashbacks/core/internal/testutil"
 	"github.com/flashbacks/core/internal/testutil/fixtures"
+	"github.com/flashbacks/core/internal/testutil/mocks"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -260,6 +262,45 @@ func TestBackgroundSyncManager_InvalidateTagsAndEmbeddings(t *testing.T) {
 	bsm.db.Model(&domain.TagEmbedding{}).Where("image_file_id = ?", img.ID).Count(&embCountAfter)
 	assert.Equal(t, int64(0), tagCountAfter, "tags should be invalidated")
 	assert.Equal(t, int64(0), embCountAfter, "embeddings should be invalidated")
+}
+
+// TestBackgroundSyncManager_ExtractAndSaveMetadata_BackfillsGeolocationRefFromCache
+// covers the production bug where a photo has GPS coordinates in its EXIF but
+// geolocation_ref stayed NULL: when ResolveGeolocation fails (e.g. transient
+// Nominatim outage) but the geolocation cache already holds the coordinates
+// (populated by another photo or a batch GPS job), the sync must backfill the
+// reference from the cache instead of leaving the photo location-less.
+func TestBackgroundSyncManager_ExtractAndSaveMetadata_BackfillsGeolocationRefFromCache(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	img := testutil.SeedImageFile(t, db, "/tmp/test/gps.jpg", "hash", 1024)
+
+	// A geolocation cache entry already exists, but resolution fails transiently.
+	existing := domain.GeolocationCache{GPSLatitude: 55.7558, GPSLongitude: 37.6173, NameLocal: "Москва", NameEng: "Moscow"}
+	require.NoError(t, db.Create(&existing).Error)
+
+	exifClient := mocks.NewMockExifClient()
+	exifClient.GPSLat = existing.GPSLatitude
+	exifClient.GPSLng = existing.GPSLongitude
+	exifClient.GPSOk = true
+
+	bsm := NewBackgroundSyncManager(db, nil, nil, exifClient)
+	bsm.geoResolver = failingResolver{}
+
+	bsm.ExtractAndSaveMetadata("/tmp/test/gps.jpg", img.ID)
+
+	var meta domain.ImageMetadata
+	require.NoError(t, db.Where("image_file_id = ?", img.ID).First(&meta).Error)
+	require.NotNil(t, meta.GeolocationRef, "geolocation_ref should be backfilled from cache")
+	require.Equal(t, existing.ID, *meta.GeolocationRef)
+}
+
+// failingResolver always fails geolocation resolution, simulating a Nominatim outage.
+type failingResolver struct{}
+
+func (failingResolver) ResolveGeolocation(lat, lng float64) (*domain.GeolocationCache, error) {
+	return nil, errors.New("nominatim unavailable")
 }
 
 func TestBackgroundSyncManager_CleanupMissingFiles_CascadeDeletesChildren(t *testing.T) {

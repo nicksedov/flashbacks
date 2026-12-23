@@ -381,7 +381,7 @@ export function SmartSearchTab() {
           size="md"
           icon={Search}
           title={t("smartSearch.empty")}
-          hint={t("smartSearch.emptyHint")}
+          description={t("smartSearch.emptyHint")}
         />
       )}
 
@@ -391,7 +391,7 @@ export function SmartSearchTab() {
           size="md"
           icon={Search}
           title={t("smartSearch.startTitle")}
-          hint={t("smartSearch.startHint")}
+          description={t("smartSearch.startHint")}
         />
       )}
 

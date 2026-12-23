@@ -51,12 +51,12 @@ RED    := \033[0;31m
 NC     := \033[0m
 
 .PHONY: help all doctor env setup setup-env setup-webapp setup-pytest setup-faces setup-faces-pytest deps tools tools-exiftool tools-tesseract \
-        build build-core build-exif build-ocr build-registry build-faces \
+        build build-core build-exif build-ocr build-registry build-websearch build-faces \
         up start down stop restart status logs \
-        run-core run-exif run-ocr run-registry run-webapp run-faces \
-        dev-core dev-exif dev-ocr dev-registry dev-webapp dev-faces \
-        test test-all test-go test-core test-exif test-ocr test-registry test-webapp test-faces test-webapp-integration test-ocr-integration test-faces-integration test-pytest \
-        lint lint-all lint-core lint-exif lint-ocr lint-registry lint-webapp \
+        run-core run-exif run-ocr run-registry run-websearch run-webapp run-faces \
+        dev-core dev-exif dev-ocr dev-registry dev-websearch dev-webapp dev-faces \
+        test test-all test-go test-core test-exif test-ocr test-registry test-websearch test-webapp test-faces test-webapp-integration test-ocr-integration test-faces-integration test-pytest \
+        lint lint-all lint-core lint-exif lint-ocr lint-registry lint-websearch lint-webapp \
         db-migrate db-shell generate-types generate-go clean clean-tools
 
 ##@ General
@@ -138,8 +138,8 @@ tools-tesseract: ## Install Tesseract OCR (libs + eng/rus) locally into .tools/ 
 
 ##@ Build
 
-build: ## Compile core, exif, ocr and registry binaries into .run/bin
-	@$(DEV) build core exif ocr registry
+build: ## Compile core, exif, ocr, websearch and registry binaries into .run/bin
+	@$(DEV) build core exif ocr websearch registry
 
 build-core: ## Compile the core binary
 	@$(DEV) build core
@@ -149,6 +149,9 @@ build-exif: ## Compile the exif binary
 
 build-ocr: ## Compile the ocr binary
 	@$(DEV) build ocr
+
+build-websearch: ## Compile the websearch MCP binary
+	@$(DEV) build websearch
 
 build-registry: ## Compile the registry binary
 	@$(DEV) build registry
@@ -186,6 +189,9 @@ run-exif: ## Start exif in the background
 run-ocr: ## Start ocr in the background
 	@$(DEV) start ocr
 
+run-websearch: ## Start the websearch MCP service in the background
+	@$(DEV) start websearch
+
 run-registry: ## Start registry in the background
 	@$(DEV) start registry
 
@@ -206,6 +212,9 @@ dev-exif: ## Run exif in the foreground
 dev-ocr: ## Run ocr in the foreground
 	@$(DEV) run ocr
 
+dev-websearch: ## Run the websearch MCP service in the foreground
+	@$(DEV) run websearch
+
 dev-registry: ## Run registry in the foreground
 	@$(DEV) run registry
 
@@ -217,13 +226,15 @@ dev-faces: ## Run the faces service in the foreground (FACES_PROVIDERS/FACES_GPU
 
 ##@ Testing
 
-test: ## Run unit tests (SERVICE=<core|exif|ocr|registry|webapp|faces|ocr-integration|faces-integration>)
+test: ## Run unit tests (SERVICE=<core|exif|ocr|websearch|registry|webapp|faces|ocr-integration|faces-integration>)
 ifeq ($(SERVICE),core)
 	@$(MAKE) --no-print-directory test-core
 else ifeq ($(SERVICE),exif)
 	@$(MAKE) --no-print-directory test-exif
 else ifeq ($(SERVICE),ocr)
 	@$(MAKE) --no-print-directory test-ocr
+else ifeq ($(SERVICE),websearch)
+	@$(MAKE) --no-print-directory test-websearch
 else ifeq ($(SERVICE),registry)
 	@$(MAKE) --no-print-directory test-registry
 else ifeq ($(SERVICE),webapp)
@@ -250,6 +261,10 @@ test-ocr: ## Run ocr Go unit tests
 	@echo "${GREEN}Testing ocr…${NC}"
 	@. ./scripts/toolenv.sh && cd backend/ocr && go test ./... -count=1
 
+test-websearch: ## Run websearch Go unit tests
+	@echo "${GREEN}Testing websearch…${NC}"
+	@cd backend/websearch && go test ./... -count=1
+
 test-registry: ## Run registry Go unit tests
 	@echo "${GREEN}Testing registry…${NC}"
 	@cd backend/registry && go test ./... -count=1
@@ -274,6 +289,7 @@ test-go: ## Run all Go unit tests
 	@$(MAKE) --no-print-directory test-core
 	@$(MAKE) --no-print-directory test-exif
 	@$(MAKE) --no-print-directory test-ocr
+	@$(MAKE) --no-print-directory test-websearch
 	@$(MAKE) --no-print-directory test-registry
 
 test-ocr-integration: ## Run OCR HTTP integration tests (pytest) against the running service
@@ -304,13 +320,15 @@ test-all: ## Run every unit test suite
 
 ##@ Linting
 
-lint: ## Lint a service (SERVICE=<core|exif|ocr|webapp>)
+lint: ## Lint a service (SERVICE=<core|exif|ocr|websearch|registry|webapp>)
 ifeq ($(SERVICE),core)
 	@$(MAKE) --no-print-directory lint-core
 else ifeq ($(SERVICE),exif)
 	@$(MAKE) --no-print-directory lint-exif
 else ifeq ($(SERVICE),ocr)
 	@$(MAKE) --no-print-directory lint-ocr
+else ifeq ($(SERVICE),websearch)
+	@$(MAKE) --no-print-directory lint-websearch
 else ifeq ($(SERVICE),registry)
 	@$(MAKE) --no-print-directory lint-registry
 else ifeq ($(SERVICE),webapp)
@@ -328,6 +346,9 @@ lint-exif: ## Vet exif
 lint-ocr: ## Vet ocr
 	@. ./scripts/toolenv.sh && cd backend/ocr && go vet ./...
 
+lint-websearch: ## Vet websearch
+	@cd backend/websearch && go vet ./...
+
 lint-registry: ## Vet registry
 	@cd backend/registry && go vet ./...
 
@@ -338,6 +359,7 @@ lint-all: ## Lint every service
 	@$(MAKE) --no-print-directory lint-core
 	@$(MAKE) --no-print-directory lint-exif
 	@$(MAKE) --no-print-directory lint-ocr
+	@$(MAKE) --no-print-directory lint-websearch
 	@$(MAKE) --no-print-directory lint-registry
 	@$(MAKE) --no-print-directory lint-webapp
 

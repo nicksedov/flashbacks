@@ -12,6 +12,7 @@ Flashbacks is a microservices-based image management platform with AI-powered se
 | **core** | 5170 | Main backend API | Go 1.25+, Gin, PostgreSQL 16+ |
 | **exif** | 5172 | EXIF metadata extraction | Go 1.25+ |
 | **ocr** | 5174 | Text recognition in images | Go 1.25+ |
+| **websearch** | 5178 | Web search over SearXNG (MCP `web_search` tool) | Go 1.26+ |
 | **faces** | 5173 | Face detection, embedding and clustering | Python 3.11+, FastAPI, ONNX Runtime |
 | **registry** | 5176 | Service discovery + configuration KV store | Go 1.25+, embedded etcd |
 | **postgres** | 5432 | Database (multiple logical DBs) | PostgreSQL 16 with pgvector |
@@ -25,6 +26,7 @@ flashbacks/
 │   ├── core/          # Core Go API service
 │   ├── exif/                 # EXIF metadata service
 │   ├── ocr/                  # OCR text detection service
+│   ├── websearch/            # SearXNG-backed web search MCP service
 │   ├── faces/                # Face recognition service (Python/FastAPI)
 │   └── registry/             # Service discovery + config registry (embedded etcd)
 ├── tools/                    # Utilities (embeddings-builder)
@@ -209,11 +211,12 @@ make down     # stop everything
 Run a single service in the foreground:
 
 ```bash
-make dev-registry # registry :5176
-make dev-core    # core   :5170
-make dev-exif    # exif   :5172
-make dev-ocr     # ocr    :5174
-make dev-webapp  # webapp :5180
+make dev-registry # registry   :5176
+make dev-core     # core       :5170
+make dev-exif     # exif       :5172
+make dev-ocr      # ocr        :5174
+make dev-websearch # websearch :5178
+make dev-webapp   # webapp     :5180
 ```
 
 Embeddings Builder (on-demand):

@@ -9,7 +9,7 @@
 # Relative paths are resolved from the repository root.
 #
 # Usage:
-#   scripts/dev.sh build   [service ...]   # compile core/exif/ocr binaries
+#   scripts/dev.sh build   [service ...]   # compile the Go service binaries
 #   scripts/dev.sh start   [service ...]   # build + start in background
 #   scripts/dev.sh stop    [service ...]   # stop background services
 #   scripts/dev.sh restart [service ...]   # stop then start
@@ -17,7 +17,7 @@
 #   scripts/dev.sh logs    [service ...]   # tail -f logs (all by default)
 #   scripts/dev.sh run      service        # run one service in the foreground
 #
-# Services: registry core exif ocr faces webapp   (default for start/stop: all)
+# Services: registry core exif ocr websearch faces webapp   (default for start/stop: all)
 # Runtime state lives under .run/ (git-ignored): bin/, logs/, <svc>.pid
 
 set -Eeuo pipefail
@@ -38,7 +38,7 @@ if [[ -n "$OVERLAY_ENV_FILE" && "$OVERLAY_ENV_FILE" != /* ]]; then
   OVERLAY_ENV_FILE="$ROOT_DIR/$OVERLAY_ENV_FILE"
 fi
 
-ALL_SERVICES=(registry core exif ocr faces webapp)
+ALL_SERVICES=(registry core exif ocr websearch faces webapp)
 
 # ─── Colours / logging ───────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
@@ -100,6 +100,11 @@ load_env() {
   : "${EXIF_PORT:=5172}"
   : "${OCR_HOST:=0.0.0.0}"
   : "${OCR_PORT:=5174}"
+  : "${WEBSEARCH_HOST:=0.0.0.0}"
+  : "${WEBSEARCH_PORT:=5178}"
+  : "${SEARXNG_URL:=http://searxng-core:8080}"
+  : "${SEARXNG_TIMEOUT:=15s}"
+  : "${WEBSEARCH_DEFAULT_LIMIT:=5}"
   : "${FACES_HOST:=0.0.0.0}"
   : "${FACES_PORT:=5173}"
   # Execution provider: local dev defaults to CPU; set FACES_PROVIDERS=cuda,cpu
@@ -132,6 +137,7 @@ load_env() {
   export SERVER_HOST SERVER_PORT CORS_ORIGINS BOOTSTRAP_LOGIN BOOTSTRAP_PASSWORD
   export EXIF_SERVICE_URL OCR_SERVICE_URL FACES_SERVICE_URL
   export EXIF_HOST EXIF_PORT OCR_HOST OCR_PORT FACES_HOST FACES_PORT
+  export WEBSEARCH_HOST WEBSEARCH_PORT SEARXNG_URL SEARXNG_TIMEOUT WEBSEARCH_DEFAULT_LIMIT
   export FACES_PROVIDERS FACES_GPU_ID FACES_GPU_IDS FACES_MAX_BATCH FACES_RECOGNITION_BATCH
   export FACES_MAX_CONCURRENCY FACES_BATCH_SIZE FACES_BATCH_CONCURRENCY FACES_ANALYZE_TIMEOUT
   export FACES_CLUSTER_MODE FACES_CLUSTER_NEIGHBOURS FACES_CLUSTER_TIMEOUT FACES_RECLUSTER_ALL
@@ -142,7 +148,7 @@ load_env() {
 # ─── Service metadata ────────────────────────────────────────────────────────
 svc_dir() {
   case "$1" in
-    core|exif|ocr) echo "backend/$1" ;;
+    core|exif|ocr|websearch) echo "backend/$1" ;;
     registry)      echo "backend/registry" ;;
     faces)         echo "backend/faces" ;;
     webapp)        echo "webapp" ;;
@@ -151,35 +157,38 @@ svc_dir() {
 
 svc_port() {
   case "$1" in
-    core)     echo "${SERVER_PORT}" ;;
-    exif)     echo "${EXIF_PORT}" ;;
-    ocr)      echo "${OCR_PORT}" ;;
-    faces)    echo "${FACES_PORT}" ;;
-    registry) echo "${REGISTRY_HTTP_PORT}" ;;
-    webapp)   echo "5180" ;;
+    core)      echo "${SERVER_PORT}" ;;
+    exif)      echo "${EXIF_PORT}" ;;
+    ocr)       echo "${OCR_PORT}" ;;
+    websearch) echo "${WEBSEARCH_PORT}" ;;
+    faces)     echo "${FACES_PORT}" ;;
+    registry)  echo "${REGISTRY_HTTP_PORT}" ;;
+    webapp)    echo "5180" ;;
   esac
 }
 
 svc_health_path() {
   case "$1" in
-    core)     echo "/api/auth/status" ;;
-    exif)     echo "/exif/health" ;;
-    ocr)      echo "/ocr/api/health" ;;
-    faces)    echo "/faces/health" ;;
-    registry) echo "/registry/v1/health" ;;
-    webapp)   echo "/" ;;
+    core)      echo "/api/auth/status" ;;
+    exif)      echo "/exif/health" ;;
+    ocr)       echo "/ocr/api/health" ;;
+    websearch) echo "/health" ;;
+    faces)     echo "/faces/health" ;;
+    registry)  echo "/registry/v1/health" ;;
+    webapp)    echo "/" ;;
   esac
 }
 
 # Human-facing base URL (with the service API prefix where applicable).
 svc_public_url() {
   case "$1" in
-    core)     echo "http://localhost:$(svc_port core)/api" ;;
-    exif)     echo "http://localhost:$(svc_port exif)/exif" ;;
-    ocr)      echo "http://localhost:$(svc_port ocr)/ocr/api" ;;
-    faces)    echo "http://localhost:$(svc_port faces)/faces" ;;
-    registry) echo "http://localhost:$(svc_port registry)/registry/v1" ;;
-    webapp)   echo "http://localhost:$(svc_port webapp)" ;;
+    core)      echo "http://localhost:$(svc_port core)/api" ;;
+    exif)      echo "http://localhost:$(svc_port exif)/exif" ;;
+    ocr)       echo "http://localhost:$(svc_port ocr)/ocr/api" ;;
+    websearch) echo "http://localhost:$(svc_port websearch)/mcp" ;;
+    faces)     echo "http://localhost:$(svc_port faces)/faces" ;;
+    registry)  echo "http://localhost:$(svc_port registry)/registry/v1" ;;
+    webapp)    echo "http://localhost:$(svc_port webapp)" ;;
   esac
 }
 
@@ -203,7 +212,7 @@ build_bin() {
 
 build_service() {
   case "$1" in
-    core|exif|ocr|registry) build_bin "$1" "$(svc_dir "$1")" ;;
+    core|exif|ocr|registry|websearch) build_bin "$1" "$(svc_dir "$1")" ;;
     faces)                  info "faces is a Python service (uvicorn); run: make setup-faces" ;;
     webapp)                 info "webapp is served by the Vite dev server (no build step)" ;;
   esac
@@ -224,7 +233,7 @@ start_one() {
 
   local -a cmd
   case "$svc" in
-    core|exif|ocr)
+    core|exif|ocr|websearch)
       build_bin "$svc" "$dir"
       cmd=( env "SERVICE_NAME=$svc" "SERVICE_ID=$svc-dev" "$BIN_DIR/$svc" )
       ;;
@@ -337,7 +346,7 @@ run_foreground() {
   local svc="$1" dir
   dir="$(svc_dir "$svc")"
   case "$svc" in
-    core|exif|ocr|registry)
+    core|exif|ocr|registry|websearch)
       build_bin "$svc" "$dir"
       info "Running $svc in the foreground (Ctrl-C to stop)"
       cd "$ROOT_DIR/$dir"

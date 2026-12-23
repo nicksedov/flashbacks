@@ -1,0 +1,76 @@
+openapi: 3.0.3
+info:
+  title: Web Search MCP Tools
+  version: 1.0.0
+  description: |
+    API documentation for the websearch microservice MCP endpoint.
+
+    The service exposes a single tool, `web_search`, which queries the local
+    SearXNG instance (default `http://searxng-core:8080`) and returns titles,
+    URLs and snippets. SearXNG must allow the JSON format
+    (`search.formats: [html, json]` in `settings.yml`), otherwise the JSON API
+    answers 403.
+
+    The endpoint speaks the Model Context Protocol over Streamable HTTP, so the
+    body below is the equivalent REST description of the tool call, not a
+    separate REST API.
+
+    ## Tool Categories
+
+    **Search:** web_search
+paths:
+  /mcp:
+    post:
+      summary: Execute the web_search MCP tool
+      description: |
+        The websearch microservice exposes the `web_search` tool at this
+        endpoint. Each tool is specified by the `tool` parameter in the request
+        body.
+
+        Results are returned as JSON in the MCP text content:
+        `{"query": "<query>", "results": [{"title", "url", "snippet", "engine"}]}`.
+        An empty result set returns `No web results for "<query>"`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tool:
+                  type: string
+                  description: The name of the tool to execute.
+                  enum:
+                    - web_search
+                params:
+                  type: object
+                  description: Parameters specific to the selected tool.
+                  properties:
+                    query:
+                      type: string
+                      description: Search query. Required for web_search.
+                    limit:
+                      type: integer
+                      description: Maximum number of results (default 5, max 20).
+                    language:
+                      type: string
+                      description: Result language code, e.g. en or ru.
+                    categories:
+                      type: string
+                      description: Comma-separated SearXNG categories, e.g. general,news,images.
+                    timeRange:
+                      type: string
+                      enum:
+                        - day
+                        - week
+                        - month
+                        - year
+                      description: Restrict results to the last day/week/month/year.
+                  required:
+                    - query
+              required:
+                - tool
+                - params
+      responses:
+        '200':
+          description: JSON-RPC response of the MCP tool call.

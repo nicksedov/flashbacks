@@ -13,6 +13,7 @@ and win over the root file whenever the two differ.
 | core | `backend/core/` | Core REST API: auth, scan, gallery, OCR orchestration, tags, chat, trash | 5170 | [`backend/core/README.md`](../../backend/core/README.md:1) |
 | exif | `backend/exif/` | EXIF read/write, GPS writing, MCP endpoint | 5172 | [`backend/exif/README.md`](../../backend/exif/README.md:1) |
 | ocr | `backend/ocr/` | Text detection / document classification via Tesseract | 5174 | [`backend/ocr/README.md`](../../backend/ocr/README.md:1) |
+| websearch | `backend/websearch/` | Web search over SearXNG, MCP endpoint (`web_search` tool) | 5178 | [`backend/websearch/README.md`](../../backend/websearch/README.md:1) |
 | faces | `backend/faces/` | Face recognition (SCRFD detection, ArcFace embeddings, batched analysis, candidate-graph clustering). Knobs: `FACES_PROVIDERS`/`FACES_GPU_IDS`/`FACES_GPU_ID` (execution provider and one model session per GPU; the free worker queue is filled round-robin across devices and every occlusion path scores on the worker's own pinned session), `FACES_MAX_BATCH`/`FACES_RECOGNITION_BATCH`/`FACES_MAX_CONCURRENCY` (batching per device; with `FACES_OCCLUSION_MODE=filter` the batch request scores all faces of the request in one occlusion submission through a bounded crop-prep prefetch pool), `FACES_BATCH_SIZE`/`FACES_BATCH_CONCURRENCY`/`FACES_ANALYZE_TIMEOUT` (core request batching, one in-flight request per session), `FACES_CLUSTER_MODE`/`FACES_CLUSTER_NEIGHBOURS`/`FACES_CLUSTER_TIMEOUT`/`FACES_RECLUSTER_ALL` (core-side clustering strategy, its budget and the one-shot re-cluster repair), `FACES_OCCLUSION_MODE` (`off`/`score`/`filter`, default `off`: the occlusion coverage pre-filter using the adopted open-weights FaceOcc visible-face segmentation model — `score` attaches an optional `occlusion` coverage to every analyzed face, `filter` drops strongly occluded faces before recognition; the mode, the model version/SHA-256/source/license and the per-band coverage floors are reported in `/faces/health` as `occlusionMode`/`occlusionModel`/`thresholds.occlusionCoverageFloor`/`thresholds.occlusionCoverageFloorSmall`), `FACES_PROFILE_STAGES` (`off`/`on`, default `off`: per-request stage-timing totals logged at INFO in the cross-image batch path; throughput-only knob, excluded from the embedding fingerprint); the face neighbour index is built once per pass, never per insert, and requires the embedding column to be `halfvec(512)`; a face group above `CLUSTER_MAX_SHARE` of the gallery is re-split on mutual links, because single linkage otherwise chains a whole library into one person. | 5173 | [`backend/faces/README.md`](../../backend/faces/README.md:1) |
 | registry | `backend/registry/` | Service discovery + config KV store (embedded etcd, REST facade) | 5176 | — |
 | shared | `backend/shared/` | Shared domain types (`exif.go`, `ocr.go`) consumed by the services | — | — |
@@ -106,14 +107,16 @@ humans.
 | exif | `cd backend/exif && go test ./... -count=1` | `cd backend/exif && go vet ./...` | `go build ./...` |
 | faces | `cd backend/faces && python -m pytest` | — | `docker build backend/faces` |
 | ocr | `. ./scripts/toolenv.sh && cd backend/ocr && go test -race -cover ./...` | `. ./scripts/toolenv.sh && cd backend/ocr && golangci-lint run` | `. ./scripts/toolenv.sh && go build -o ocr ./cmd/server` |
+| websearch | `cd backend/websearch && go test ./... -count=1` | `cd backend/websearch && go vet ./...` | `cd backend/websearch && go build ./...` |
 | registry | `cd backend/registry && go test ./... -count=1` | `cd backend/registry && go vet ./...` | `cd backend/registry && go build ./...` |
 | shared | `go build ./...` in every consumer module | `go vet ./...` where consumed | — |
 | embeddings-builder | `cd tools/embeddings-builder && go test ./... -count=1` | `go vet ./...` | `go build -o embeddings-builder ./cmd/embeddings-builder/` |
 
 Make targets wrap the same commands: `make test-core`, `make test-exif`,
-`make test-ocr`, `make test-faces`, `make lint-core`, `make lint-exif`,
-`make lint-ocr`, `make build-core`, `make build-exif`, `make build-ocr`,
-`make build-faces`, `make setup-faces`.
+`make test-ocr`, `make test-websearch`, `make test-faces`, `make lint-core`,
+`make lint-exif`, `make lint-ocr`, `make lint-websearch`, `make build-core`,
+`make build-exif`, `make build-ocr`, `make build-websearch`, `make build-faces`,
+`make setup-faces`.
 
 ---
 
@@ -213,7 +216,24 @@ Make targets wrap the same commands: `make test-core`, `make test-exif`,
 - **Required checks**: `cd backend/registry && go test ./... -count=1`,
   `go vet ./...`, `go build ./...`.
 
-## 8. embeddings-builder — `tools/embeddings-builder/`
+## 8. websearch — `backend/websearch/`
+
+- **Stack**: Go 1.26, `net/http` (no Gin, no database), MCP go-sdk. Module
+  `websearch`, no local `replace` (it consumes no `shared`/`registry` code).
+- **Layout**: `cmd/server`, `internal/application` (SearXNG client),
+  `internal/infrastructure/config`, MCP server in `mcp/`.
+- **Routes**: `GET /health`, `ANY /mcp` (Streamable HTTP). The MCP endpoint is
+  rooted at `/mcp`, not under a service prefix.
+- **SearXNG**: `SEARXNG_URL` (default `http://searxng-core:8080`) is queried
+  through `GET /search?format=json`. The instance must list `json` in
+  `search.formats`; a `403` is surfaced as an error naming that setting.
+- **Limits**: one query returns at most `application.MaxResultLimit` (20)
+  results; an empty query is rejected before any HTTP call.
+- MCP tool definitions must stay aligned with
+  [`docs/mcp-contracts/websearch-mcp-tools.yaml`](../mcp-contracts/websearch-mcp-tools.yaml).
+- **Required checks**: `go test ./... -count=1`, `go vet ./...`, `go build ./...`.
+
+## 9. embeddings-builder — `tools/embeddings-builder/`
 
 - Standalone CLI: `cmd/embeddings-builder/{main,db,embedding,models}.go`.
 - Idempotent by design: tracks tag content changes via MD5 hashes and skips
@@ -226,7 +246,7 @@ Make targets wrap the same commands: `make test-core`, `make test-exif`,
 
 ---
 
-## 9. Definition of done for a Go change
+## 10. Definition of done for a Go change
 
 - [ ] `gofmt` clean, `go vet ./...` clean, no identifier redeclaration.
 - [ ] Errors handled explicitly; no `panic`; wrapped with `%w`.
@@ -238,7 +258,7 @@ Make targets wrap the same commands: `make test-core`, `make test-exif`,
       updated and `make generate-types` run when a contract changed.
 - [ ] Component-specific checks from §2 executed and reported.
 
-## 10. See also
+## 11. See also
 
 - [`docs/agent/webapp.md`](webapp.md) — the TypeScript/React counterpart.
 - [`docs/agent/sdd-workflow.md`](sdd-workflow.md) — SDD cycle and evidence gate.
@@ -246,5 +266,6 @@ Make targets wrap the same commands: `make test-core`, `make test-exif`,
 - [`backend/core/README.md`](../../backend/core/README.md:1),
   [`backend/exif/README.md`](../../backend/exif/README.md:1),
   [`backend/ocr/README.md`](../../backend/ocr/README.md:1),
+  [`backend/websearch/README.md`](../../backend/websearch/README.md:1),
   [`tools/embeddings-builder/README.md`](../../tools/embeddings-builder/README.md:1)
   — service setup and endpoints.

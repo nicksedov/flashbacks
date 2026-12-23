@@ -39,8 +39,11 @@ type BackgroundSyncManager struct {
 	db                 *gorm.DB
 	thumbnailService   thumbnail.ThumbnailProvider
 	geolocationService *geocoder.GeolocationService
-	exifClient         ExifClient
-	schedule           domain.Schedule
+	// geoResolver is the geolocation resolver used during metadata extraction.
+	// It is kept separate from geolocationService so tests can inject a stub.
+	geoResolver GPSJobResolver
+	exifClient  ExifClient
+	schedule    domain.Schedule
 	// Status tracking
 	nextRunAt          *time.Time
 	lastSyncAt         *time.Time
@@ -59,6 +62,7 @@ func NewBackgroundSyncManager(db *gorm.DB, thumbnailService thumbnail.ThumbnailP
 		db:                 db,
 		thumbnailService:   thumbnailService,
 		geolocationService: geoService,
+		geoResolver:        geoService,
 		exifClient:         exifClient,
 		schedule:           domain.DefaultSchedule(domain.ScheduleGallerySync),
 		stopCh:             make(chan struct{}),
@@ -516,15 +520,28 @@ func (bsm *BackgroundSyncManager) ExtractAndSaveMetadata(filePath string, imageF
 
 	meta.ImageFileID = imageFileID
 
-	// Resolve geolocation via GeolocationService if GPS coordinates are present.
-	if bsm.geolocationService != nil {
+	// Resolve geolocation via the geo resolver if GPS coordinates are present.
+	if bsm.geoResolver != nil {
 		lat, lng, hasGPS, _ := bsm.exifClient.ExtractGPS(ctx, filePath)
 		if hasGPS {
-			geoEntry, err := bsm.geolocationService.ResolveGeolocation(lat, lng)
+			geoEntry, err := bsm.geoResolver.ResolveGeolocation(lat, lng)
 			if err != nil {
 				log.Printf("Background sync: failed to resolve geolocation for %s: %v", filePath, err)
 			} else {
 				meta.GeolocationRef = &geoEntry.ID
+			}
+		}
+	}
+
+	// If the file has GPS coordinates but geolocation is still unresolved
+	// (e.g. Nominatim failed transiently), backfill the link from the
+	// geolocation cache populated by other photos or batch GPS jobs.
+	if meta.GeolocationRef == nil && bsm.db != nil {
+		lat, lng, hasGPS, _ := bsm.exifClient.ExtractGPS(ctx, filePath)
+		if hasGPS {
+			var cached domain.GeolocationCache
+			if err := bsm.db.Where("gps_latitude = ? AND gps_longitude = ?", lat, lng).First(&cached).Error; err == nil {
+				meta.GeolocationRef = &cached.ID
 			}
 		}
 	}

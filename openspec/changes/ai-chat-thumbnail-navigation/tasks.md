@@ -32,6 +32,21 @@
 
 - [x] 7.1 Exclude the conversation's own image from semantic-search results: the agent binds `conv.ImagePath` to the `ToolProvider` before each tool round (`SetCurrentImagePath`), `FlashbacksMCPServer` stores it under a mutex, and `querySemanticSearch` drops that path while over-fetching one row so the limit is kept. Add Go unit tests (`agent_test.go` binding assertion, `server_test.go` path binding), update the spec delta (`ai-chat-image-navigation.search-excludes-conversation-image`), design evidence plan/migration, `docs/mcp-contracts/core-mcp-tools.yaml`, and `.focused-spec/evidence.yaml`; run `go test ./internal/application/... ./internal/infrastructure/mcpserver/... -count=1`, `go vet ./...`, `go build ./...`.
 
+## 8. Result overflow expansion (follow-up)
+
+- [x] 8.1 Make the `+N` overflow chip in `ImageThumbnails` a clickable
+  expand/collapse control: local `expanded` state, collapsed view shows the
+  first eight tiles plus a `+N` chip (`data-slot="chat-result-more"`, shared
+  `Button` primitive, `aria-label` from `chat.show_more_results`), expanded
+  view renders every result tile and shows a `ChevronUp` collapse button
+  (`aria-label` from `chat.show_less_results`). Add `chat.show_more_results`
+  / `chat.show_less_results` to both locales; verify
+  `cd webapp && npm run lint && npx tsc -b && npm test` pass
+- [x] 8.2 Extend `ChatPanel.test.tsx` with a `ChatPanel result overflow
+  expansion` describe block: the eight-tile cap with the `+N` chip, expansion
+  reveals the remaining result thumbnails inline, expanded tiles preview via
+  `onPreviewImage`, and the expanded control collapses back to eight
+
 ## Workflow follow-up
 
 - Run the SDD validate stage (diff audit per docs/agent/sdd-workflow.md §7).

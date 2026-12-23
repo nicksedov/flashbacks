@@ -9,7 +9,8 @@ EXIF, People tabs). Its right panel hosts the AI chat
 ([`ChatPanel.tsx`](../../../webapp/src/components/gallery/lightbox/ChatPanel.tsx)),
 which renders search results returned by assistant tool calls
 (`search_*`, `semantic_search`) via `extractImagePaths` → `ImageThumbnails` →
-`LazyThumbnail`, capped at eight tiles plus a non-interactive "+N" chip.
+`LazyThumbnail`, initially capped at eight tiles plus a "+N" chip (which the
+overflow-expansion decision D9 makes interactive).
 
 Because `imagePath` is controlled by the host view, navigating the host (e.g.
 calling the host's state setter) would hit the render-phase reset block in
@@ -95,15 +96,16 @@ change), so the return control never appears for a no-op.
 
 ### D3: Thumbnail activation target uses the shared `Button` primitive
 
-`ImageThumbnails` renders each of the up-to-eight tiles as the shared `Button`
-primitive with `variant="ghost"`, `size="icon"` and the existing `w-14 h-14`
-tile chrome (`p-0 rounded overflow-hidden border border-border/50 bg-muted/30`).
+`ImageThumbnails` renders each of the initially-displayed tiles as the shared
+`Button` primitive with `variant="ghost"`, `size="icon"` and the existing
+`w-14 h-14` tile chrome (`p-0 rounded overflow-hidden border
+border-border/50 bg-muted/30`).
 A raw `<button>` with inline Tailwind classes is rejected by the design
 system's "Single button primitive" requirement; the primitive also supplies
 the `focus-visible` ring. `ThumbnailItem` / `LazyThumbnail` are unchanged. The
 button takes its accessible name from the thumbnail's `alt` (the file name) and
 exposes the same name as `title`. `data-slot="chat-result-thumbnail"` marks the
-control. The `+N` overflow chip stays non-interactive.
+control.
 
 `onPreviewImage` is threaded from `ChatPanel` through `MessageBubble` to
 `ImageThumbnails` (each is a module-level component today).
@@ -128,9 +130,10 @@ message list container gets `tabIndex={-1}` and receives focus right after
 dropped to `body`.
 
 i18n keys (en + ru together): `chat.return_to_original` ("Back to original" /
-"Вернуться к исходному") and `chat.previewing_hint`
-("Viewing a search result. The chat still refers to the original image." /
-"Показан результат поиска. Чат по-прежнему относится к исходному изображению.").
+"Вернуться к исходному"), `chat.previewing_hint` ("Viewing a search result.
+The chat still refers to the original image." / "Показан результат поиска.
+Чат по-прежнему относится к исходному изображению."), and the D9 overflow
+labels `chat.show_more_results` / `chat.show_less_results`.
 
 ### D5: Chat stays bound to the original image
 
@@ -174,6 +177,24 @@ They are threaded through `ChatPanelContent` in `UnifiedLightbox`. Optional
 keeps `ChatPanel` renderable without the preview wiring (existing usages and
 tests).
 
+### D9: The "+N" overflow chip becomes an expand/collapse control
+
+`ImageThumbnails` keeps local `expanded` state. The tile cap (`paths.slice(0,
+8)`) applies only while collapsed; when `expanded` is true every path is
+rendered and the overflow control becomes a `ChevronUp` collapse button. The
+control is the shared `Button` primitive (`variant="ghost"`, `size="icon"`,
+`data-slot="chat-result-more"`), keeping the same `w-14 h-14` tile chrome;
+its `aria-label` is `chat.show_more_results` ("Show {{count}} more result
+images" / "Показать ещё {{count}} изображений") while collapsed and
+`chat.show_less_results` ("Show fewer results" / "Показать меньше") while
+expanded.
+
+Expanded tiles use the same tile markup as collapsed ones, so the D3
+activation wiring applies uniformly — revealing more results does not change
+what activating a tile does. The expansion is per-message (state lives inside
+`ImageThumbnails`) and resets when the message list re-renders with a new
+conversation. No lightbox state, host navigation, or API contract changes.
+
 ## Evidence plan
 
 Runner `vitest` (configured in [`.focused-spec/config.yaml`](../../../.focused-spec/config.yaml)).
@@ -203,6 +224,8 @@ mock because `LazyThumbnail` calls it for every rendered tile.
 | `ai-chat-image-navigation.preview-precedes-comparison` | `vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > a result image replaces a pending enhancement comparison` |
 | `ai-chat-image-navigation.return-restores-comparison` | `vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > returning from a preview restores the pending enhancement comparison` |
 | `ai-chat-image-navigation.search-excludes-conversation-image` | `go::./internal/application/agent::TestAgent_MultipleToolCalls` |
+| `ai-chat-image-navigation.overflow-expands-results` | `vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > reveals the remaining result thumbnails when the +N control is activated` |
+| `ai-chat-image-navigation.overflow-collapses-results` | `vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > collapses back to the first eight thumbnails when the expanded control is activated` |
 
 The evidence entries live in [`.focused-spec/evidence.yaml`](../../../.focused-spec/evidence.yaml)
 under scope `current`, and are written only in the implementation phase.

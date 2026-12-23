@@ -17,9 +17,9 @@ stay bound to it while a result image is previewed from the chat.
 
 Each result thumbnail tile rendered in an assistant message of the lightbox
 chat SHALL be an interactive control; activating it SHALL display that result
-image in the lightbox image stage instead of the original image. The display
-cap of eight tiles and the non-interactive "+N" overflow indicator SHALL remain
-unchanged.
+image in the lightbox image stage instead of the original image. The initial
+display cap of eight tiles SHALL remain unchanged; the "+N" overflow indicator
+is governed by its own requirement below.
 
 <!-- focused-spec:id=ai-chat-image-navigation.thumbnail-opens-image -->
 #### Scenario: Activating a search-result thumbnail shows that image
@@ -193,3 +193,23 @@ original image is never presented as a similar match.
 
 - **WHEN** the assistant runs a semantic search for images similar to the conversation's image
 - **THEN** the result list does not contain the conversation's own image path
+
+### Requirement: The result overflow control reveals the remaining thumbnails
+
+When an assistant message lists more result images than the eight-tile initial
+display cap, the chat SHALL render a clickable overflow control in place of the
+tile cap. Activating it SHALL reveal the remaining result thumbnails inline in
+the same message, and while the list is expanded the control SHALL collapse it
+back to the first eight tiles.
+
+<!-- focused-spec:id=ai-chat-image-navigation.overflow-expands-results -->
+#### Scenario: The overflow control reveals the remaining result thumbnails
+
+- **WHEN** an assistant message lists more than eight result images and the user activates the overflow control
+- **THEN** the remaining result thumbnails are rendered inline in the same message
+
+<!-- focused-spec:id=ai-chat-image-navigation.overflow-collapses-results -->
+#### Scenario: The expanded control collapses the result list again
+
+- **WHEN** the result list is expanded via the overflow control and the user activates the control again
+- **THEN** only the first eight result thumbnails are rendered

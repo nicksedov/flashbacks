@@ -24,6 +24,43 @@ const searchMessage: ChatMessage = {
   createdAt: "2024-01-01T00:00:00Z",
 }
 
+const manyResults: ChatMessage = {
+  id: 2,
+  role: "assistant",
+  content: "Found a lot of similar images",
+  toolCalls: [
+    {
+      name: "semantic_search",
+      arguments: "{}",
+      result: JSON.stringify(
+        Array.from({ length: 11 }, (_, i) => ({ path: `result${i + 1}.jpg`, score: 0.9 - i / 100 })),
+      ),
+    },
+  ],
+  createdAt: "2024-01-01T00:00:00Z",
+}
+
+const renderChatPanel = (props: Partial<React.ComponentProps<typeof ChatPanel>> = {}) =>
+  render(
+    <ChatPanel
+      messages={[manyResults]}
+      isStreaming={false}
+      error={null}
+      hasConversation={true}
+      imagePath="original.jpg"
+      tokenCount={0}
+      maxTokens={100}
+      isTokenLimitReached={false}
+      conversations={[]}
+      onSendMessage={vi.fn()}
+      onAbortStream={vi.fn()}
+      onNewConversation={vi.fn()}
+      onDeleteConversation={vi.fn()}
+      onLoadConversation={vi.fn()}
+      {...props}
+    />,
+  )
+
 describe("ChatPanel", () => {
   beforeEach(() => {
     // jsdom does not implement scrollIntoView, which ChatPanel calls on mount.
@@ -170,5 +207,54 @@ describe("ChatPanel preview return control", () => {
     )
 
     expect(screen.queryByText("chat.previewing_hint")).toBeNull()
+  })
+})
+
+describe("ChatPanel result overflow expansion", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it("caps visible result thumbnails at eight and shows a +N overflow control", () => {
+    const { container } = renderChatPanel({ onPreviewImage: vi.fn() })
+
+    expect(container.querySelectorAll('[data-slot="chat-result-thumbnail"]')).toHaveLength(8)
+    const more = container.querySelector('[data-slot="chat-result-more"]')
+    expect(more).not.toBeNull()
+    expect(more!.textContent).toBe("+3")
+  })
+
+  it("reveals the remaining result thumbnails when the +N control is activated", () => {
+    const { container } = renderChatPanel({ onPreviewImage: vi.fn() })
+
+    const more = container.querySelector('[data-slot="chat-result-more"]')
+    expect(more).not.toBeNull()
+    fireEvent.click(more!)
+
+    expect(container.querySelectorAll('[data-slot="chat-result-thumbnail"]')).toHaveLength(11)
+    // The overflow control stays rendered as a collapse (chevron) control.
+    expect(container.querySelector('[data-slot="chat-result-more"]')).not.toBeNull()
+  })
+
+  it("collapses back to the first eight thumbnails when the expanded control is activated", () => {
+    const onPreviewImage = vi.fn()
+    const { container } = renderChatPanel({ onPreviewImage })
+
+    const more = container.querySelector('[data-slot="chat-result-more"]')
+    fireEvent.click(more!)
+
+    // Expanded: every result tile is an interactive preview control.
+    const thumbnails = container.querySelectorAll('[data-slot="chat-result-thumbnail"]')
+    expect(thumbnails).toHaveLength(11)
+
+    // Activating an expanded thumbnail previews its image.
+    fireEvent.click(thumbnails[10])
+    expect(onPreviewImage).toHaveBeenCalledWith("result11.jpg")
+
+    // The expanded control (a collapse chevron) collapses the list again.
+    const collapse = container.querySelector('[data-slot="chat-result-more"]')
+    expect(collapse).not.toBeNull()
+    fireEvent.click(collapse!)
+    expect(container.querySelectorAll('[data-slot="chat-result-thumbnail"]')).toHaveLength(8)
   })
 })

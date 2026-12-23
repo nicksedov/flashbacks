@@ -1658,3 +1658,9 @@ scopes:
     ai-chat-image-navigation.search-excludes-conversation-image:
       evidence:
         - go::./internal/application/agent::TestAgent_MultipleToolCalls
+    ai-chat-image-navigation.overflow-expands-results:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > reveals the remaining result thumbnails when the +N control is activated
+    ai-chat-image-navigation.overflow-collapses-results:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > collapses back to the first eight thumbnails when the expanded control is activated

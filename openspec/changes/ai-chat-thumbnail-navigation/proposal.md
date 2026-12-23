@@ -26,8 +26,13 @@ loses context about which image the result refers to.
   lightbox closes, or the preview image fails to load.
 - On mobile, activating a thumbnail collapses the detail panel so the result
   is visible; the return control stays in the chat panel.
-- New user-facing strings are added to both `en` and `ru` locales: two labels
-  per locale (return control and the preview hint).
+- The "+N" overflow chip after the eight result thumbnails becomes a
+  clickable control: activating it reveals the remaining result thumbnails
+  inline, and the expanded view offers a collapse control that returns to the
+  first eight tiles.
+- New user-facing strings are added to both `en` and `ru` locales: labels for
+  the return control, the preview hint, and the overflow expand/collapse
+  control.
 
 No API changes: the image paths are already present in the tool-call results
 that `ChatPanel` parses.
@@ -62,8 +67,9 @@ that `ChatPanel` parses.
   mobile panel collapse, wiring to `ChatPanel`.
 - `webapp/src/components/gallery/UnifiedLightbox.test.tsx` — new preview
   describe block plus `fetchThumbnail` in the endpoints mock.
-- `webapp/src/i18n/translations.en.ts` / `translations.ru.ts` — two new label
-  pairs (both locales together).
+- `webapp/src/i18n/translations.en.ts` / `translations.ru.ts` — new label
+  pairs (both locales together): the return control, the preview hint, and the
+  overflow expand/collapse labels.
 - `.focused-spec/evidence.yaml` — 18 new evidence entries for the
   `ai-chat-image-navigation.*` focused-spec IDs (implementation phase).
 - No backend, OpenAPI, or MCP contract changes; no `make generate-types` needed.
@@ -71,8 +77,7 @@ that `ChatPanel` parses.
 ## Non-goals
 
 - No changes to how search tools produce results on the backend, to
-  `extractImagePaths`, to the eight-tile display cap, or to the non-interactive
-  `+N` overflow indicator.
+  `extractImagePaths`, or to the eight-tile initial display cap.
 - No persistence of the viewed image across lightbox close/open, host image
   changes, or conversation switches; the preview is discarded on host image
   change, lightbox close, or a preview image load error.

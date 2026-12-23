@@ -9,6 +9,7 @@ import {
   Sparkles,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Loader2,
   AlertCircle,
   Plus,
@@ -211,8 +212,10 @@ function ThumbnailItem({ path }: { path: string }) {
 }
 
 function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreviewImage?: (path: string) => void }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
   if (paths.length === 0) return null
-  const display = paths.slice(0, 8)
+  const display = expanded ? paths : paths.slice(0, 8)
 
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
@@ -245,9 +248,28 @@ function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreview
         )
       })}
       {paths.length > 8 && (
-        <div className="w-14 h-14 rounded border border-border/50 bg-muted/30 flex items-center justify-center text-xs text-muted-foreground shrink-0">
-          +{paths.length - 8}
-        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          data-slot="chat-result-more"
+          aria-label={t(
+            expanded
+              ? "chat.show_less_results"
+              : "chat.show_more_results",
+            { count: paths.length - 8 },
+          )}
+          className={`w-14 h-14 rounded border border-border/50 bg-muted/30 text-muted-foreground shrink-0 flex-col gap-0.5 ${
+            expanded ? "" : "text-xs"
+          }`}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <span>+{paths.length - 8}</span>
+          )}
+        </Button>
       )}
     </div>
   )

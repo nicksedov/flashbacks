@@ -26,6 +26,7 @@ type FlashbacksMCPServer struct {
 	maxMegapixels     float64
 	embeddingBackfill *imaging.EmbeddingBackfillManager
 	exifAgent         *agent.ExifAgent
+	webSearchAgent    *agent.WebSearchAgent
 	// currentImagePath is the image the active conversation refers to. Search
 	// tools exclude it from their results so the source photo is never
 	// returned as a "similar" match. Guarded by currentImagePathMu because
@@ -35,7 +36,7 @@ type FlashbacksMCPServer struct {
 }
 
 // NewFlashbacksMCPServer creates and configures the MCP server with all tools.
-func NewFlashbacksMCPServer(db *gorm.DB, llmFactory *helpers.LLMFactory, llmService *imaging.LlmOcrService, maxMegapixels float64, embeddingBackfill *imaging.EmbeddingBackfillManager, exifAgent *agent.ExifAgent) *FlashbacksMCPServer {
+func NewFlashbacksMCPServer(db *gorm.DB, llmFactory *helpers.LLMFactory, llmService *imaging.LlmOcrService, maxMegapixels float64, embeddingBackfill *imaging.EmbeddingBackfillManager, exifAgent *agent.ExifAgent, webSearchAgent *agent.WebSearchAgent) *FlashbacksMCPServer {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "image-toolkit",
 		Version: "1.0.0",
@@ -49,6 +50,7 @@ func NewFlashbacksMCPServer(db *gorm.DB, llmFactory *helpers.LLMFactory, llmServ
 		maxMegapixels:     maxMegapixels,
 		embeddingBackfill: embeddingBackfill,
 		exifAgent:         exifAgent,
+		webSearchAgent:    webSearchAgent,
 	}
 
 	s.registerImageTools()
@@ -89,6 +91,11 @@ func (s *FlashbacksMCPServer) ToolDefinitions() []llm.ToolDefinition {
 		tools = append(tools, s.exifAgent.ToolDefinitions()...)
 	}
 
+	// Append WebSearch agent tools if available
+	if s.webSearchAgent != nil {
+		tools = append(tools, s.webSearchAgent.ToolDefinitions()...)
+	}
+
 	return tools
 }
 
@@ -117,6 +124,18 @@ func (s *FlashbacksMCPServer) ExecuteTool(ctx context.Context, name string, argu
 			return agent.ToolExecutionResult{}, fmt.Errorf("EXIF agent not available")
 		}
 		out, err := s.exifAgent.ExecuteTool(ctx, name, arguments)
+		if err != nil {
+			return agent.ToolExecutionResult{}, err
+		}
+		return agent.ToolExecutionResult{Output: out}, nil
+	}
+
+	// Delegate WebSearch tools to the WebSearchAgent
+	if agent.IsWebSearchTool(name) {
+		if s.webSearchAgent == nil {
+			return agent.ToolExecutionResult{}, fmt.Errorf("WebSearch agent not available")
+		}
+		out, err := s.webSearchAgent.ExecuteTool(ctx, name, arguments)
 		if err != nil {
 			return agent.ToolExecutionResult{}, err
 		}

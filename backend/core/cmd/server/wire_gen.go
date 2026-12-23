@@ -59,7 +59,8 @@ func InitializeApp() (*App, error) {
 	}
 	string2 := di.ProvideExifBackupDir(db)
 	exifAgent := di.ProvideExifAgent(appConfig, string2, bootstrap)
-	flashbacksMCPServer := di.ProvideMCPServer(db, llmFactory, llmOcrService, float64_2, embeddingBackfillManager, exifAgent)
+	webSearchAgent := di.ProvideWebSearchAgent(appConfig, bootstrap)
+	flashbacksMCPServer := di.ProvideMCPServer(db, llmFactory, llmOcrService, float64_2, embeddingBackfillManager, exifAgent, webSearchAgent)
 	conversationService := di.ProvideConversationService(db)
 	agentConfig := di.ProvideAgentConfig(appConfig)
 	agent := di.ProvideAgent(conversationService, flashbacksMCPServer, agentConfig)
@@ -140,6 +141,7 @@ func InitializeApp() (*App, error) {
 		OcrManager:        ocrManager,
 		LlmOcrService:     llmOcrService,
 		BackgroundSync:    backgroundSyncManager,
+		GpsBatchJobs:      gpsBatchJobService,
 		TagScanManager:    tagScanManager,
 		EmbeddingBackfill: embeddingBackfillManager,
 		FaceRecognition:   manager,

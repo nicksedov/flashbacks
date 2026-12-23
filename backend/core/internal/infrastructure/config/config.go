@@ -69,6 +69,9 @@ type AppConfig struct {
 	// EXIF service configuration
 	ExifServiceURL string
 
+	// WebSearch service configuration
+	WebSearchServiceURL string
+
 	// Faces service configuration
 	FacesServiceURL string
 	// FacesClusterMode selects the clustering strategy: "auto" uses the vector
@@ -165,6 +168,7 @@ func LoadConfig() *AppConfig {
 		LlmModelsCacheTTL:           getEnvDuration("LLM_MODELS_CACHE_TTL", 24*time.Hour),
 		AgentMaxConversationTokens:  getEnvInt("AGENT_MAX_CONVERSATION_TOKENS", 128000),
 		ExifServiceURL:              getEnv("EXIF_SERVICE_URL", "http://localhost:5172"),
+		WebSearchServiceURL:         getEnv("WEBSEARCH_SERVICE_URL", "http://localhost:5178"),
 		FacesServiceURL:             getEnv("FACES_SERVICE_URL", "http://localhost:5173"),
 		FacesBatchSize:              getEnvInt("FACES_BATCH_SIZE", 8),
 		FacesBatchConcurrency:       getEnvInt("FACES_BATCH_CONCURRENCY", 2),

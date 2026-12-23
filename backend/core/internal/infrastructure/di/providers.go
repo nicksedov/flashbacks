@@ -553,13 +553,14 @@ func ProvideSessionCleanupJob(sessionRepo *auth.SessionRepository) *auth.Session
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Agent providers (EXIF agent, MCP server, conversation, AI agent)
+// Agent providers (EXIF agent, WebSearch agent, MCP server, conversation, AI agent)
 // ──────────────────────────────────────────────────────────────────────────────
 
 // AgentSet groups AI agent-related providers.
 var AgentSet = wire.NewSet(
 	ProvideExifBackupDir,
 	ProvideExifAgent,
+	ProvideWebSearchAgent,
 	ProvideMCPServer,
 	ProvideConversationService,
 	ProvideAgentConfig,
@@ -581,6 +582,12 @@ func ProvideExifAgent(cfg *config.AppConfig, backupDir string, bootstrap *regist
 	return agent.NewExifAgent(resolver.URL(), backupDir)
 }
 
+// ProvideWebSearchAgent creates the WebSearch sub-agent with discovery-resolved URL.
+func ProvideWebSearchAgent(cfg *config.AppConfig, bootstrap *registrybootstrap.Bootstrap) *agent.WebSearchAgent {
+	resolver := bootstrap.NewResolver("websearch", cfg.WebSearchServiceURL)
+	return agent.NewWebSearchAgent(resolver.URL())
+}
+
 // ProvideMCPServer creates the MCP server with all registered tools.
 func ProvideMCPServer(
 	db *gorm.DB,
@@ -589,8 +596,9 @@ func ProvideMCPServer(
 	maxMegapixels float64,
 	embeddingBackfill *imaging.EmbeddingBackfillManager,
 	exifAgent *agent.ExifAgent,
+	webSearchAgent *agent.WebSearchAgent,
 ) *mcpserver.FlashbacksMCPServer {
-	return mcpserver.NewFlashbacksMCPServer(db, llmFactory, llmOcrService, maxMegapixels, embeddingBackfill, exifAgent)
+	return mcpserver.NewFlashbacksMCPServer(db, llmFactory, llmOcrService, maxMegapixels, embeddingBackfill, exifAgent, webSearchAgent)
 }
 
 // ProvideConversationService creates the conversation persistence service.

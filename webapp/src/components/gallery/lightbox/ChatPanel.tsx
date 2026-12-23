@@ -9,6 +9,7 @@ import {
   Sparkles,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Loader2,
   AlertCircle,
   Plus,
@@ -50,6 +51,13 @@ interface ChatPanelProps {
   promptCacheHitTokens?: number
   promptCacheMissTokens?: number
   reasoningTokens?: number
+  /** A chat search-result image is displayed in the lightbox stage. */
+  isPreviewing?: boolean
+  /** Open a search-result image in the lightbox stage. */
+  onPreviewImage?: (path: string) => void
+  /** Restore the conversation's original image. The return control lives on
+   *  the image stage; this prop is unused while the control is rendered there. */
+  onReturnToOriginal?: () => void
 }
 
 interface Suggestion {
@@ -111,7 +119,17 @@ function ToolCallItem({ toolCall, isStreaming }: { toolCall: ChatToolCallInfo; i
   )
 }
 
-function MessageBubble({ message, isStreaming, imagePaths }: { message: ChatMessage; isStreaming: boolean; imagePaths: string[] }) {
+function MessageBubble({
+  message,
+  isStreaming,
+  imagePaths,
+  onPreviewImage,
+}: {
+  message: ChatMessage
+  isStreaming: boolean
+  imagePaths: string[]
+  onPreviewImage?: (path: string) => void
+}) {
   const { t } = useTranslation()
   const isUser = message.role === "user"
   const isAssistant = message.role === "assistant"
@@ -148,7 +166,7 @@ function MessageBubble({ message, isStreaming, imagePaths }: { message: ChatMess
         )}
 
         {/* Image thumbnails inline with the response */}
-        {imagePaths.length > 0 && <ImageThumbnails paths={imagePaths} />}
+        {imagePaths.length > 0 && <ImageThumbnails paths={imagePaths} onPreviewImage={onPreviewImage} />}
 
         {/* Streaming indicator for empty assistant message */}
         {isAssistant && !message.content && isStreaming && (
@@ -193,24 +211,65 @@ function ThumbnailItem({ path }: { path: string }) {
   )
 }
 
-function ImageThumbnails({ paths }: { paths: string[] }) {
+function ImageThumbnails({ paths, onPreviewImage }: { paths: string[]; onPreviewImage?: (path: string) => void }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
   if (paths.length === 0) return null
-  const display = paths.slice(0, 8)
+  const display = expanded ? paths : paths.slice(0, 8)
 
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
-      {display.map((path, i) => (
-        <div
-          key={i}
-          className="w-14 h-14 rounded overflow-hidden border border-border/50 bg-muted/30 shrink-0"
-        >
-          <ThumbnailItem path={path} />
-        </div>
-      ))}
+      {display.map((path, i) => {
+        const fileName = path.split("/").pop() || path
+        if (!onPreviewImage) {
+          return (
+            <div
+              key={i}
+              className="w-14 h-14 rounded overflow-hidden border border-border/50 bg-muted/30 shrink-0"
+            >
+              <ThumbnailItem path={path} />
+            </div>
+          )
+        }
+        return (
+          <Button
+            key={i}
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-slot="chat-result-thumbnail"
+            title={fileName}
+            aria-label={fileName}
+            className="p-0 w-14 h-14 rounded overflow-hidden border border-border/50 bg-muted/30 shrink-0"
+            onClick={() => onPreviewImage(path)}
+          >
+            <ThumbnailItem path={path} />
+          </Button>
+        )
+      })}
       {paths.length > 8 && (
-        <div className="w-14 h-14 rounded border border-border/50 bg-muted/30 flex items-center justify-center text-xs text-muted-foreground shrink-0">
-          +{paths.length - 8}
-        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          data-slot="chat-result-more"
+          aria-label={t(
+            expanded
+              ? "chat.show_less_results"
+              : "chat.show_more_results",
+            { count: paths.length - 8 },
+          )}
+          className={`w-14 h-14 rounded border border-border/50 bg-muted/30 text-muted-foreground shrink-0 flex-col gap-0.5 ${
+            expanded ? "" : "text-xs"
+          }`}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <span>+{paths.length - 8}</span>
+          )}
+        </Button>
       )}
     </div>
   )
@@ -281,6 +340,8 @@ export function ChatPanel({
   promptCacheHitTokens,
   promptCacheMissTokens,
   reasoningTokens,
+  isPreviewing = false,
+  onPreviewImage,
 }: ChatPanelProps) {
   const { t } = useTranslation()
   const [input, setInput] = useState("")
@@ -346,10 +407,10 @@ export function ChatPanel({
 
   const handleSend = useCallback(() => {
     const trimmed = input.trim()
-    if (!trimmed || isStreaming || isTokenLimitReached) return
+    if (!trimmed || isStreaming || isTokenLimitReached || isPreviewing) return
     onSendMessage(trimmed)
     setInput("")
-  }, [input, isStreaming, isTokenLimitReached, onSendMessage])
+  }, [input, isStreaming, isTokenLimitReached, isPreviewing, onSendMessage])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -363,11 +424,22 @@ export function ChatPanel({
 
   const handleSuggestionClick = useCallback(
     (suggestion: Suggestion) => {
-      if (isStreaming || isTokenLimitReached) return
+      if (isStreaming || isTokenLimitReached || isPreviewing) return
       onSendMessage(t(suggestion.messageKey))
     },
-    [isStreaming, isTokenLimitReached, onSendMessage, t],
+    [isStreaming, isTokenLimitReached, isPreviewing, onSendMessage, t],
   )
+
+  // The return control is a floating button over the image stage, rendered by
+  // the lightbox. When it is activated the chat panel regains focus in the
+  // message list so focus is not dropped to <body> when the control unmounts.
+  const wasPreviewingRef = useRef(false)
+  useEffect(() => {
+    if (wasPreviewingRef.current && !isPreviewing) {
+      messagesContainerRef.current?.focus()
+    }
+    wasPreviewingRef.current = isPreviewing
+  }, [isPreviewing])
 
   // Auto-resize textarea
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -489,9 +561,13 @@ export function ChatPanel({
         </div>
       )}
 
+      {/* The preview hint and the return control are rendered together as a
+          single floating panel over the image stage (see UnifiedLightbox). */}
+
       {/* Messages area */}
       <div
         ref={messagesContainerRef}
+        tabIndex={-1}
         className="flex-1 min-h-0 overflow-y-auto px-4 py-3"
       >
         {!hasConversation && (
@@ -517,6 +593,7 @@ export function ChatPanel({
               message={msg}
               isStreaming={isStreaming && idx === messages.length - 1}
               imagePaths={imagePaths}
+              onPreviewImage={onPreviewImage}
             />
           )
         })}
@@ -576,7 +653,7 @@ export function ChatPanel({
               placeholder={t("chat.placeholder")}
               rows={1}
               className="flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={isStreaming || isTokenLimitReached}
+              disabled={isStreaming || isTokenLimitReached || isPreviewing}
               style={{ maxHeight: 120 }}
             />
             {isStreaming ? (
@@ -585,6 +662,7 @@ export function ChatPanel({
                 variant="destructive"
                 className="shrink-0 h-9 w-9 p-0"
                 onClick={onAbortStream}
+                disabled={isPreviewing}
               >
                 <Square className="h-3.5 w-3.5" />
               </Button>
@@ -593,7 +671,7 @@ export function ChatPanel({
                 size="sm"
                 className="shrink-0 h-9 w-9 p-0"
                 onClick={handleSend}
-                disabled={!input.trim() || isTokenLimitReached}
+                disabled={!input.trim() || isTokenLimitReached || isPreviewing}
               >
                 <Send className="h-3.5 w-3.5" />
               </Button>

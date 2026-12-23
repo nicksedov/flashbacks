@@ -58,7 +58,7 @@ tools:
 
   # ── Core: Search (DB queries) ──────────────────────────────
   - name: semantic_search
-    description: Find images by natural language using semantic similarity of AI-generated tag embeddings. PRIMARY tool for finding similar/related images.
+    description: Find images by natural language using semantic similarity of AI-generated tag embeddings. PRIMARY tool for finding similar/related images. The conversation's current image is excluded from the results, so the source photo is never returned as a similar match.
     source: "FlashbacksMCPServer (DB: pgvector embeddings)"
     parameters:
       - name: query

@@ -533,14 +533,22 @@ func formatMetadataJSON(output ImageMetadataOutput) (string, error) {
 }
 
 // querySemanticSearch performs semantic search using vector similarity.
+// The conversation's current image (when bound) is excluded from the results:
+// the source photo is never a valid "similar" match. The query over-fetches
+// one extra row so the exclusion does not shrink the result count below the
+// requested limit.
 func (s *FlashbacksMCPServer) querySemanticSearch(query string, limit int) (SemanticSearchOutput, error) {
-	result, err := imaging.SearchByEmbedding(s.db, query, limit)
+	excludePath := s.getCurrentImagePath()
+	result, err := imaging.SearchByEmbedding(s.db, query, limit+1)
 	if err != nil {
 		return SemanticSearchOutput{}, err
 	}
 
 	images := make([]SemanticSearchResult, 0, len(result.Images))
 	for _, img := range result.Images {
+		if excludePath != "" && img.Path == excludePath {
+			continue
+		}
 		images = append(images, SemanticSearchResult{
 			ID:         img.ImageFileID,
 			Path:       img.Path,
@@ -550,6 +558,9 @@ func (s *FlashbacksMCPServer) querySemanticSearch(query string, limit int) (Sema
 			Tags:       img.Tags,
 			MatchType:  img.MatchType,
 		})
+		if len(images) >= limit {
+			break
+		}
 	}
 
 	return SemanticSearchOutput{

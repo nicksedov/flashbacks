@@ -1597,3 +1597,70 @@ scopes:
     face-analysis.vectorized-coverage:
       evidence:
         - facespytest::backend/faces/tests/test_occlusion_module.py::test_batch_and_per_map_coverage_agree
+    # ── ai-chat-thumbnail-navigation (change) ─────────────────────────────────
+    ai-chat-image-navigation.thumbnail-opens-image:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > activating a result thumbnail shows its image in the stage
+    ai-chat-image-navigation.return-control-appears:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > shows the floating hint and return control over the stage while a result is previewed
+    ai-chat-image-navigation.return-control-absent:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel preview return control > shows no return control in the panel while the original image is displayed
+    ai-chat-image-navigation.return-control-absent-for-original-thumbnail:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > activating the original image's own thumbnail shows no return control
+    ai-chat-image-navigation.return-restores-original:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > the return control restores the original image
+    ai-chat-image-navigation.return-control-removed:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > activating the floating return control removes it
+    ai-chat-image-navigation.return-moves-focus:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > returning moves focus into the message list
+    ai-chat-image-navigation.preview-disables-composer:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel preview return control > disables the composer and suggestion chips while a result is previewed
+    ai-chat-image-navigation.preview-shows-hint:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > shows the floating hint and return control over the stage while a result is previewed
+    ai-chat-image-navigation.host-selection-unchanged:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > opening a result image does not invoke host navigation
+    ai-chat-image-navigation.conversation-preserved:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > opening a result image keeps the conversation messages rendered
+    ai-chat-image-navigation.preview-discarded-on-image-change:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > changing the host image discards the preview
+    ai-chat-image-navigation.preview-discarded-on-close:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > reopening the lightbox after closing during a preview shows the original image
+    ai-chat-image-navigation.preview-falls-back-to-thumbnail:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > a failing full-size preview stays open with the cached thumbnail
+    ai-chat-image-navigation.preview-discarded-on-load-error:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > a failing preview image falls back to the original image when no thumbnail is available
+    ai-chat-image-navigation.preview-hides-chevrons:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > hides the host chevrons while a result is previewed
+    ai-chat-image-navigation.preview-ignores-arrow-keys:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > arrow keys do not navigate the host while a result is previewed
+    ai-chat-image-navigation.preview-precedes-comparison:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > a result image replaces a pending enhancement comparison
+    ai-chat-image-navigation.return-restores-comparison:
+      evidence:
+        - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > returning from a preview restores the pending enhancement comparison
+    ai-chat-image-navigation.search-excludes-conversation-image:
+      evidence:
+        - go::./internal/application/agent::TestAgent_MultipleToolCalls
+    ai-chat-image-navigation.overflow-expands-results:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > reveals the remaining result thumbnails when the +N control is activated
+    ai-chat-image-navigation.overflow-collapses-results:
+      evidence:
+        - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > collapses back to the first eight thumbnails when the expanded control is activated

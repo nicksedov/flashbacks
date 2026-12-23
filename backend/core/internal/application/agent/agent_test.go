@@ -15,6 +15,8 @@ import (
 type mockToolProvider struct {
 	tools      []llm.ToolDefinition
 	executeMap map[string]func(args json.RawMessage) (string, error)
+	// currentImagePath records the last image path bound by the agent.
+	currentImagePath string
 }
 
 func (m *mockToolProvider) ToolDefinitions() []llm.ToolDefinition {
@@ -26,6 +28,10 @@ func (m *mockToolProvider) ExecuteTool(ctx context.Context, name string, argumen
 		return fn(arguments)
 	}
 	return "", fmt.Errorf("unknown tool: %s", name)
+}
+
+func (m *mockToolProvider) SetCurrentImagePath(imagePath string) {
+	m.currentImagePath = imagePath
 }
 
 func TestAgent_NoToolCalls(t *testing.T) {
@@ -230,6 +236,9 @@ func TestAgent_MultipleToolCalls(t *testing.T) {
 	if len(resp.ToolCalls) != 2 {
 		t.Fatalf("expected 2 tool calls, got %d", len(resp.ToolCalls))
 	}
+	if toolProvider.currentImagePath != "/test.jpg" {
+		t.Errorf("expected the agent to bind the conversation image %q, got %q", "/test.jpg", toolProvider.currentImagePath)
+	}
 }
 
 func TestAgent_MaxToolRounds(t *testing.T) {
@@ -254,7 +263,7 @@ func TestAgent_MaxToolRounds(t *testing.T) {
 	}
 
 	toolProvider := &mockToolProvider{
-		tools:      []llm.ToolDefinition{{Name: "test_tool"}},
+		tools: []llm.ToolDefinition{{Name: "test_tool"}},
 		executeMap: map[string]func(json.RawMessage) (string, error){
 			"test_tool": func(args json.RawMessage) (string, error) { return "ok", nil },
 		},

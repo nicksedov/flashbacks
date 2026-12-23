@@ -929,6 +929,10 @@ export const translationsEn = {
   "chat.history": "History",
   "chat.history_empty": "No previous conversations for this image",
   "chat.tokens_exhausted": "Token limit reached. Start a new conversation to continue.",
+  "chat.return_to_original": "Back to original",
+  "chat.previewing_hint": "Viewing a search result. The chat still refers to the original image.",
+  "chat.show_more_results": "Show {{count}} more result images",
+  "chat.show_less_results": "Show fewer results",
 
   // Avatar
   "avatar.title": "Avatar",

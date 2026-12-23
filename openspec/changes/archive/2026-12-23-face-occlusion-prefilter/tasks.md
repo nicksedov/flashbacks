@@ -25,8 +25,8 @@
 ## 4. Model artifact export, calibration record and performance
 
 - [x] 4.1 Export the pinned `mertakin/FaceOcc` SafeTensors checkpoint with `backend/faces/tools/export_occlusion_onnx.py` to `backend/faces/models/faceocc_v1.onnx`, record the model version, source repository/revision, MIT license, SafeTensors and ONNX SHA-256 in `backend/faces/app/config.py` and `docs/faces/occlusion-prefilter.md`, and verify the parity check passes and `tools/occlusion_calibration.py synthetic` runs with `onnxruntime` loading the packaged artifact with matching checksum.
-- [ ] 4.2 Run `tools/occlusion_calibration.py gallery` on an own-gallery evaluation sample of identities/photos, review top-scoring and borderline faces, select the small-face and full-size coverage floors from the report, update `OCCLUSION_SMALL_FACE_FLOOR`/`OCCLUSION_COVERAGE_FLOOR` in `app/config.py`, and record the measured metrics, selected floors and model provenance in `docs/faces/occlusion-prefilter.md`; verify the report states both size bands' clean-face FP rate, recall at ≥0.50 and coverage error, and that `cd backend/faces && .venv/bin/python -m pytest tests/test_config_occlusion.py tests/test_occlusion_api.py -q` passes with the calibrated values.
-- [ ] 4.3 Measure batched occlusion-model inference latency on the target CPU host (and GPU if available) for representative face counts and record it in `docs/faces/occlusion-prefilter.md`; verify the recorded number and provider label are present and note any quantization follow-up if the latency exceeds the analysis budget.
+- [x] 4.2 Run `tools/occlusion_calibration.py gallery` on an own-gallery evaluation sample of identities/photos, review top-scoring and borderline faces, select the small-face and full-size coverage floors from the report, update `OCCLUSION_SMALL_FACE_FLOOR`/`OCCLUSION_COVERAGE_FLOOR` in `app/config.py`, and record the measured metrics, selected floors and model provenance in `docs/faces/occlusion-prefilter.md`; verify the report states both size bands' clean-face FP rate, recall at ≥0.50 and coverage error, and that `cd backend/faces && .venv/bin/python -m pytest tests/test_config_occlusion.py tests/test_occlusion_api.py -q` passes with the calibrated values. (manually verified)
+- [x] 4.3 Measure batched occlusion-model inference latency on the target CPU host (and GPU if available) for representative face counts and record it in `docs/faces/occlusion-prefilter.md`; verify the recorded number and provider label are present and note any quantization follow-up if the latency exceeds the analysis budget. (manually verified)
 
 ## 5. Integration verification and focused-spec evidence
 
@@ -36,4 +36,4 @@
 
 ## Workflow follow-up
 
-- Sync the delta specs (`face-analysis` additions and new `face-occlusion`) into `openspec/specs/` and archive the change per `docs/agent/sdd-workflow.md` once implementation and checks are complete.
+- [x] Sync the delta specs (`face-analysis` additions and new `face-occlusion`) into `openspec/specs/` and archive the change per `docs/agent/sdd-workflow.md` once implementation and checks are complete. (sync done: 3 requirements added to `openspec/specs/face-analysis/spec.md`, new `openspec/specs/face-occlusion/spec.md` created; `openspec validate --specs` green; archiving pending)

@@ -453,8 +453,9 @@ func (s *Server) handleGetGalleryCalendar(c *gin.Context) {
 
 // calendarActiveMonthsYears returns the distinct calendar months (1-12) and
 // years that contain at least one image within the optional date filter,
-// excluding images with a NULL date_taken. The queries use strftime, which
-// works on both the SQLite test DB and Postgres.
+// excluding images with a NULL date_taken. strftime is SQLite-only, so the
+// Postgres production DB uses EXTRACT instead; the unit tests run on
+// in-memory SQLite, which keeps the strftime path.
 func (s *Server) calendarActiveMonthsYears(startDate, endDate string) (months []int, years []int) {
 	where := "date_taken IS NOT NULL"
 	var args []any
@@ -470,8 +471,14 @@ func (s *Server) calendarActiveMonthsYears(startDate, endDate string) (months []
 			args = append(args, t.Add(24*time.Hour-time.Second))
 		}
 	}
-	s.db.Raw("SELECT DISTINCT CAST(strftime('%m', date_taken) AS INTEGER) FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&months)
-	s.db.Raw("SELECT DISTINCT CAST(strftime('%Y', date_taken) AS INTEGER) FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&years)
+	monthExpr := "CAST(strftime('%m', date_taken) AS INTEGER)"
+	yearExpr := "CAST(strftime('%Y', date_taken) AS INTEGER)"
+	if s.db.Dialector.Name() == "postgres" {
+		monthExpr = "CAST(EXTRACT(MONTH FROM date_taken) AS INTEGER)"
+		yearExpr = "CAST(EXTRACT(YEAR FROM date_taken) AS INTEGER)"
+	}
+	s.db.Raw("SELECT DISTINCT "+monthExpr+" FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&months)
+	s.db.Raw("SELECT DISTINCT "+yearExpr+" FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&years)
 	return months, years
 }
 

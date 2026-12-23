@@ -107,27 +107,38 @@ func (s *FlashbacksMCPServer) getCurrentImagePath() string {
 	return s.currentImagePath
 }
 
-// ExecuteTool runs a tool by name with the given arguments.
-func (s *FlashbacksMCPServer) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (string, error) {
+// ExecuteTool runs a tool by name with the given arguments. Search tools
+// return structured ImagePaths alongside the text output; other tools and
+// the EXIF delegate return nil ImagePaths.
+func (s *FlashbacksMCPServer) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (agent.ToolExecutionResult, error) {
 	// Delegate EXIF tools to the ExifAgent
 	if agent.IsExifTool(name) {
 		if s.exifAgent == nil {
-			return "", fmt.Errorf("EXIF agent not available")
+			return agent.ToolExecutionResult{}, fmt.Errorf("EXIF agent not available")
 		}
-		return s.exifAgent.ExecuteTool(ctx, name, arguments)
+		out, err := s.exifAgent.ExecuteTool(ctx, name, arguments)
+		if err != nil {
+			return agent.ToolExecutionResult{}, err
+		}
+		return agent.ToolExecutionResult{Output: out}, nil
 	}
 
 	switch name {
 	case "recognize_text":
-		return s.executeRecognizeText(ctx, arguments)
+		out, err := s.executeRecognizeText(ctx, arguments)
+		return agent.ToolExecutionResult{Output: out}, err
 	case "generate_tags":
-		return s.executeGenerateTags(ctx, arguments)
+		out, err := s.executeGenerateTags(ctx, arguments)
+		return agent.ToolExecutionResult{Output: out}, err
 	case "ask_about_image":
-		return s.executeAskAboutImage(ctx, arguments)
+		out, err := s.executeAskAboutImage(ctx, arguments)
+		return agent.ToolExecutionResult{Output: out}, err
 	case "enhance_image_quality":
-		return s.executeEnhanceImageQuality(ctx, arguments)
+		out, err := s.executeEnhanceImageQuality(ctx, arguments)
+		return agent.ToolExecutionResult{Output: out}, err
 	case "resize_image":
-		return s.executeResizeImage(ctx, arguments)
+		out, err := s.executeResizeImage(ctx, arguments)
+		return agent.ToolExecutionResult{Output: out}, err
 	case "search_by_date":
 		return s.executeSearchByDate(ctx, arguments)
 	case "search_by_location":
@@ -139,7 +150,7 @@ func (s *FlashbacksMCPServer) ExecuteTool(ctx context.Context, name string, argu
 	case "semantic_search":
 		return s.executeSemanticSearch(ctx, arguments)
 	default:
-		return "", fmt.Errorf("unknown tool: %s", name)
+		return agent.ToolExecutionResult{}, fmt.Errorf("unknown tool: %s", name)
 	}
 }
 

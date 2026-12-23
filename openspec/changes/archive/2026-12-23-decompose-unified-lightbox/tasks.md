@@ -19,7 +19,7 @@
 ## 4. Integration verification
 
 - [x] 4.1 Run `npm test` (Vitest) in `webapp/` and confirm existing tests pass with no behavior changes
-- [ ] 4.2 Manually verify the lightbox in the dev app (open image, switch tabs, people actions, chat preview, EXIF panel) to confirm behavior is unchanged
+- [x] 4.2 Manually verify the lightbox in the dev app (open image, switch tabs, people actions, chat preview, EXIF panel) to confirm behavior is unchanged
 
 ## Workflow follow-up
 

@@ -197,7 +197,10 @@
 
   "description_batch_gps": "Batch GPS messages",
   "batch_gps": {
-    "no_paths": "No image paths provided"
+    "no_paths": "No image paths provided",
+    "job_too_many_paths": "Too many image paths in a single batch job",
+    "job_not_found": "Batch GPS job not found",
+    "job_cancelled": "Batch GPS job cancelled"
   },
 
   "description_avatar": "Avatar messages",
@@ -265,7 +268,8 @@
     "face_assigned": "Face updated",
     "list_failed": "Failed to load unassigned faces",
     "operation_failed": "Catalog update failed",
-    "name_taken": "Another person already has this name"
+    "name_taken": "Another person already has this name",
+    "invalid_ids": "One or more person ids are invalid or the id list is too long"
   },
 
   "description_move_files": "Move files messages",

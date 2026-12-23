@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flashbacks/core/internal/application/agent"
 	"github.com/flashbacks/core/internal/application/imaging"
 	"github.com/flashbacks/core/internal/domain"
 	"github.com/flashbacks/core/internal/infrastructure/llm"
@@ -255,68 +256,111 @@ func (s *FlashbacksMCPServer) handleSemanticSearch(ctx context.Context, req *mcp
 
 // --- Direct execution methods (for agent) ---
 
-func (s *FlashbacksMCPServer) executeSearchByDate(ctx context.Context, args json.RawMessage) (string, error) {
+func (s *FlashbacksMCPServer) executeSearchByDate(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
 	var input SearchByDateInput
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	output, err := s.queryByDate(input.StartDate, input.EndDate, clampLimit(input.Limit))
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
-	return formatSearchResultsJSON(output)
+	text, err := formatSearchResultsJSON(output)
+	if err != nil {
+		return agent.ToolExecutionResult{}, err
+	}
+	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
 }
 
-func (s *FlashbacksMCPServer) executeSearchByLocation(ctx context.Context, args json.RawMessage) (string, error) {
+func (s *FlashbacksMCPServer) executeSearchByLocation(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
 	var input SearchByLocationInput
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	output, err := s.queryByLocation(input.MinLat, input.MaxLat, input.MinLng, input.MaxLng, clampLimit(input.Limit))
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
-	return formatSearchResultsJSON(output)
+	text, err := formatSearchResultsJSON(output)
+	if err != nil {
+		return agent.ToolExecutionResult{}, err
+	}
+	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
 }
 
-func (s *FlashbacksMCPServer) executeSearchByPath(ctx context.Context, args json.RawMessage) (string, error) {
+func (s *FlashbacksMCPServer) executeSearchByPath(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
 	var input SearchByPathInput
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	output, err := s.queryByPath(input.Query, clampLimit(input.Limit))
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
-	return formatSearchResultsJSON(output)
+	text, err := formatSearchResultsJSON(output)
+	if err != nil {
+		return agent.ToolExecutionResult{}, err
+	}
+	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
 }
 
-func (s *FlashbacksMCPServer) executeGetCachedMetadata(ctx context.Context, args json.RawMessage) (string, error) {
+func (s *FlashbacksMCPServer) executeGetCachedMetadata(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
 	var input GetCachedMetadataInput
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	output, err := s.queryImageMetadata(input.ImagePath)
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
-	return formatMetadataJSON(output)
+	text, err := formatMetadataJSON(output)
+	if err != nil {
+		return agent.ToolExecutionResult{}, err
+	}
+	return agent.ToolExecutionResult{Output: text}, nil
 }
 
-func (s *FlashbacksMCPServer) executeSemanticSearch(ctx context.Context, args json.RawMessage) (string, error) {
+func (s *FlashbacksMCPServer) executeSemanticSearch(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
 	var input SemanticSearchInput
 	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	output, err := s.querySemanticSearch(input.Query, clampLimit(input.Limit))
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
 	data, err := json.Marshal(output)
 	if err != nil {
-		return "", err
+		return agent.ToolExecutionResult{}, err
 	}
-	return string(data), nil
+	return agent.ToolExecutionResult{Output: string(data), ImagePaths: semanticSearchPaths(output)}, nil
+}
+
+// imageSearchPaths extracts the structured image paths from a search output.
+// Returns nil for empty results so the caller can distinguish "no images"
+// from a non-nil empty slice.
+func imageSearchPaths(output ImageSearchOutput) []string {
+	if len(output.Images) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(output.Images))
+	for _, img := range output.Images {
+		paths = append(paths, img.Path)
+	}
+	return paths
+}
+
+// semanticSearchPaths extracts the structured image paths from a semantic
+// search output. Returns nil for empty results.
+func semanticSearchPaths(output SemanticSearchOutput) []string {
+	if len(output.Images) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(output.Images))
+	for _, img := range output.Images {
+		paths = append(paths, img.Path)
+	}
+	return paths
 }
 
 // --- Query implementations ---

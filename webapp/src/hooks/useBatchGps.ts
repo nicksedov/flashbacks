@@ -1,8 +1,8 @@
 import { useState, useCallback, useRef } from "react"
-import { batchUpdateGps } from "@/api/endpoints"
-import type { BatchUpdateGpsResponse } from "@/types"
+import { createGpsBatchJob, getGpsBatchJobStatus, cancelGpsBatchJob } from "@/api/endpoints"
+import type { BatchGpsJobStatusResponse } from "@/types"
 
-const BATCH_SIZE = 10
+const POLL_INTERVAL_MS = 500
 
 export interface BatchGpsProgress {
   /** Total number of images to process */
@@ -22,18 +22,19 @@ export interface BatchGpsProgress {
 }
 
 interface BatchGpsResult {
-  response: BatchUpdateGpsResponse | null
-  /** Location name in local language (set once from first batch) */
+  response: BatchGpsJobStatusResponse | null
+  /** Location name in local language (resolved once by the server) */
   nameLocal: string
-  /** Location name in English (set once from first batch) */
+  /** Location name in English (resolved once by the server) */
   nameEng: string
 }
 
 /**
- * Hook that performs batched GPS updates on the client side.
- * Splits the full path list into chunks of BATCH_SIZE,
- * calls batchUpdateGps for each chunk sequentially,
- * and reports progress along the way.
+ * Hook that submits a server-side batch GPS update job and polls its status.
+ * The server owns the whole path list: it processes in batches internally,
+ * resolves location names once, and reports progress + counters. The client
+ * no longer splits the list into chunks or captures names from the first
+ * batch.
  */
 export function useBatchGps() {
   const [progress, setProgress] = useState<BatchGpsProgress>({
@@ -49,11 +50,21 @@ export function useBatchGps() {
     nameLocal: "",
     nameEng: "",
   })
-  const abortRef = useRef(false)
+  const jobIdRef = useRef<string | null>(null)
+  const cancelledRef = useRef(false)
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
+    }
+  }, [])
 
   const run = useCallback(
     async (paths: string[], lat: number, lng: number) => {
-      abortRef.current = false
+      cancelledRef.current = false
+      stopPolling()
 
       const total = paths.length
       setProgress({
@@ -66,76 +77,81 @@ export function useBatchGps() {
       })
       setResult({ response: null, nameLocal: "", nameEng: "" })
 
-      let success = 0
-      let failed = 0
-      let skipped = 0
-      let nameLocal = ""
-      let nameEng = ""
-      let processed = 0
-      let lastError: string | undefined
-
-      // Split paths into batches
-      for (let i = 0; i < total; i += BATCH_SIZE) {
-        if (abortRef.current) {
-          lastError = "Cancelled"
-          break
-        }
-
-        const batch = paths.slice(i, i + BATCH_SIZE)
-        try {
-          const res = await batchUpdateGps({ paths: batch, lat, lng })
-          success += res.success
-          failed += res.failed
-          skipped += res.skipped
-
-          // Capture location names from first batch response
-          if (i === 0) {
-            nameLocal = res.nameLocal
-            nameEng = res.nameEng
-          }
-        } catch (err) {
-          failed += batch.length
-          lastError = err instanceof Error ? err.message : String(err)
-        }
-
-        processed = Math.min(i + BATCH_SIZE, total)
-        setProgress({
-          total,
-          processed,
-          running: true,
-          success,
-          failed,
-          skipped,
-          lastError,
-        })
+      try {
+        const accepted = await createGpsBatchJob({ paths, lat, lng })
+        jobIdRef.current = accepted.jobId
+      } catch (err) {
+        const lastError = err instanceof Error ? err.message : String(err)
+        setProgress((prev) => ({ ...prev, running: false, lastError }))
+        return { success: 0, failed: 0, skipped: 0 }
       }
 
-      // Final state
-      setProgress({
-        total,
-        processed,
-        running: false,
-        success,
-        failed,
-        skipped,
-        lastError,
-      })
-      setResult({
-        response: { success, failed, skipped, nameLocal, nameEng, lat, lng },
-        nameLocal,
-        nameEng,
-      })
+      return await new Promise<{ success: number; failed: number; skipped: number }>((resolve) => {
+        const poll = async () => {
+          if (cancelledRef.current) {
+            stopPolling()
+            setProgress((prev) => ({ ...prev, running: false, lastError: "Cancelled" }))
+            resolve({ success: 0, failed: 0, skipped: 0 })
+            return
+          }
 
-      return { success, failed, skipped }
+          let status: BatchGpsJobStatusResponse
+          try {
+            status = await getGpsBatchJobStatus(jobIdRef.current as string)
+          } catch (err) {
+            // A vanished job (server restart) maps to an error state.
+            stopPolling()
+            const lastError = err instanceof Error ? err.message : String(err)
+            setProgress((prev) => ({ ...prev, running: false, lastError }))
+            setResult({ response: null, nameLocal: "", nameEng: "" })
+            resolve({ success: 0, failed: 0, skipped: 0 })
+            return
+          }
+
+          setProgress({
+            total: status.total,
+            processed: status.processed,
+            running: status.status === "running",
+            success: status.success,
+            failed: status.failed,
+            skipped: status.skipped,
+            lastError: status.error || undefined,
+          })
+
+          if (status.status !== "running") {
+            stopPolling()
+            setResult({
+              response: status,
+              nameLocal: status.nameLocal,
+              nameEng: status.nameEng,
+            })
+            resolve({ success: status.success, failed: status.failed, skipped: status.skipped })
+            return
+          }
+
+          pollTimerRef.current = setTimeout(poll, POLL_INTERVAL_MS)
+        }
+
+        poll()
+      })
     },
-    []
+    [stopPolling]
   )
 
   const cancel = useCallback(() => {
-    abortRef.current = true
-  }, [])
+    cancelledRef.current = true
+    stopPolling()
+    if (jobIdRef.current) {
+      // Fire-and-forget: the server stops the job; status is no longer polled.
+      void cancelGpsBatchJob(jobIdRef.current).catch(() => {})
+    }
+    setProgress((prev) => ({ ...prev, running: false, lastError: "Cancelled" }))
+  }, [stopPolling])
 
   const reset = useCallback(() => {
+    stopPolling()
+    jobIdRef.current = null
+    cancelledRef.current = false
     setProgress({
       total: 0,
       processed: 0,
@@ -145,7 +161,7 @@ export function useBatchGps() {
       skipped: 0,
     })
     setResult({ response: null, nameLocal: "", nameEng: "" })
-  }, [])
+  }, [stopPolling])
 
   return { progress, result, run, cancel, reset }
 }

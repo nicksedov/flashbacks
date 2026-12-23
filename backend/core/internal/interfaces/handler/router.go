@@ -103,6 +103,9 @@ func (s *Server) SetupRouter(authMiddleware *middleware.AuthMiddleware, csrfProt
 			protected.GET("/geocode/search", s.handleGeocodeSearch)
 			protected.PUT("/image-metadata/gps", s.handleUpdateGps)
 			protected.PUT("/image-metadata/gps/batch", s.handleBatchUpdateGps)
+			protected.POST("/image-metadata/gps/batch-job", s.handleCreateGpsBatchJob)
+			protected.GET("/image-metadata/gps/batch-job/:id", s.handleGetGpsBatchJobStatus)
+			protected.DELETE("/image-metadata/gps/batch-job/:id", s.handleCancelGpsBatchJob)
 			protected.GET("/image-metadata/location-candidates", s.handleGetLocationCandidates)
 			protected.GET("/ocr-status", s.handleGetOCRStatus)
 			protected.GET("/exif-status", s.handleGetExifStatus)
@@ -149,6 +152,7 @@ func (s *Server) SetupRouter(authMiddleware *middleware.AuthMiddleware, csrfProt
 			// Face recognition endpoints
 			protected.GET("/people", s.handleGetPeople)
 			protected.GET("/people/suggestions", s.handleGetPersonSuggestions)
+			protected.GET("/people/photo-count", s.handleGetPeoplePhotoCount)
 			protected.GET("/people/:id/photos", s.handleGetPersonPhotos)
 			protected.PATCH("/people/:id", s.handleRenamePerson)
 			protected.POST("/people", s.handleCreatePerson)

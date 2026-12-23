@@ -79,6 +79,9 @@ import type {
   LocationCandidatesResponse,
   BatchUpdateGpsRequest,
   BatchUpdateGpsResponse,
+  BatchGpsJobRequest,
+  BatchGpsJobAcceptedResponse,
+  BatchGpsJobStatusResponse,
   Conversation,
   ChatMessage,
   CreateConversationRequest,
@@ -594,6 +597,11 @@ export function fetchPersonPhotos(id: number, page: number, pageSize: number): P
   })
 }
 
+/** Distinct photo count across the given people (server-side union). */
+export function fetchPeoplePhotoCount(ids: number[]): Promise<{ count: number }> {
+  return apiGet<{ count: number }>("/api/people/photo-count", { ids: ids.join(",") })
+}
+
 export function fetchFacesStatus(): Promise<FaceStatusResponse> {
   return apiGet<FaceStatusResponse>("/api/faces/status")
 }
@@ -694,6 +702,21 @@ export function fetchLocationCandidatesByDate(date: string): Promise<LocationCan
 
 export function batchUpdateGps(req: BatchUpdateGpsRequest): Promise<BatchUpdateGpsResponse> {
   return apiPut<BatchUpdateGpsResponse>("/api/image-metadata/gps/batch", req)
+}
+
+/** Submit a server-side batch GPS update job; returns the job id and total. */
+export function createGpsBatchJob(req: BatchGpsJobRequest): Promise<BatchGpsJobAcceptedResponse> {
+  return apiPost<BatchGpsJobAcceptedResponse>("/api/image-metadata/gps/batch-job", req)
+}
+
+/** Poll the progress and counters of a batch GPS job. */
+export function getGpsBatchJobStatus(jobId: string): Promise<BatchGpsJobStatusResponse> {
+  return apiGet<BatchGpsJobStatusResponse>(`/api/image-metadata/gps/batch-job/${encodeURIComponent(jobId)}`)
+}
+
+/** Cancel a running batch GPS job. */
+export function cancelGpsBatchJob(jobId: string): Promise<{ message: string }> {
+  return apiDelete<{ message: string }>(`/api/image-metadata/gps/batch-job/${encodeURIComponent(jobId)}`)
 }
 
 // --- Chat / Agent ---

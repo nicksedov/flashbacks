@@ -942,3 +942,41 @@ func TestMergeToolResults_KeepsUnmatchedToolRows(t *testing.T) {
 		t.Errorf("unmatched tool row altered: %+v", merged[1])
 	}
 }
+
+// TestMergeToolResults_PreservesImagePaths guards the additive imagePaths
+// field: stored tool calls that carry imagePaths must keep them through the
+// merge (they are folded into the assistant message's ToolCallsJSON).
+func TestMergeToolResults_PreservesImagePaths(t *testing.T) {
+	stored, err := json.Marshal([]llm.ToolCall{
+		{
+			ID:         "call_1",
+			Name:       "semantic_search",
+			Arguments:  json.RawMessage(`{"query":"cat"}`),
+			ImagePaths: []string{"/a.jpg", "/b.jpg"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal stored tool calls: %v", err)
+	}
+	messages := []domain.ConversationMessage{
+		{Role: "assistant", Content: "", ToolCallsJSON: string(stored)},
+		{Role: "tool", Content: `{"images":[{"path":"a.jpg"},{"path":"b.jpg"}]}`, ToolCallID: "call_1"},
+	}
+
+	merged := MergeToolResults(messages)
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 merged message, got %d", len(merged))
+	}
+
+	var restored []llm.ToolCall
+	if err := json.Unmarshal([]byte(merged[0].ToolCallsJSON), &restored); err != nil {
+		t.Fatalf("failed to unmarshal merged tool calls: %v", err)
+	}
+	if len(restored) != 1 {
+		t.Fatalf("expected 1 tool call, got %d", len(restored))
+	}
+	if len(restored[0].ImagePaths) != 2 ||
+		restored[0].ImagePaths[0] != "/a.jpg" || restored[0].ImagePaths[1] != "/b.jpg" {
+		t.Errorf("imagePaths not preserved through merge: %v", restored[0].ImagePaths)
+	}
+}

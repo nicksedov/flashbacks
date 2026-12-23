@@ -37,12 +37,15 @@ type ChatMessageDTO struct {
 
 // ToolCallInfo describes a tool invocation for the frontend. Result carries
 // the tool output; it is populated when the server merges stored tool results
-// into the assistant message for history responses.
+// into the assistant message for history responses. ImagePaths carries the
+// structured image paths of search-like tool results so the frontend can
+// render thumbnails without parsing the text output.
 type ToolCallInfo struct {
-	ID        string `json:"id,omitempty"`
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-	Result    string `json:"result"`
+	ID         string   `json:"id,omitempty"`
+	Name       string   `json:"name"`
+	Arguments  string   `json:"arguments"`
+	Result     string   `json:"result"`
+	ImagePaths []string `json:"imagePaths,omitempty"`
 }
 
 // SSEEvent represents a server-sent event from the agent.
@@ -55,6 +58,8 @@ type SSEEvent struct {
 	Error      string `json:"error,omitempty"`
 	TokenCount int    `json:"tokenCount,omitempty"`
 	MaxTokens  int    `json:"maxTokens,omitempty"`
+	// ImagePaths carries structured image paths on tool_result events.
+	ImagePaths []string `json:"imagePaths,omitempty"`
 
 	// DeepSeek-specific extended usage fields
 	PromptTokens          int `json:"promptTokens,omitempty"`

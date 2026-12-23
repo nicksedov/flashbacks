@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useTranslation } from "@/i18n"
-import { fetchPersonPhotos } from "@/api/endpoints"
+import { fetchPeoplePhotoCount } from "@/api/endpoints"
 import { personNameSuggestions } from "@/lib/person-name"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,11 +17,12 @@ import {
 import type { PersonDTO } from "@/types"
 
 /**
- * Total number of distinct photos the selected people cover.
+ * Total number of distinct photos the selected people cover, computed by the
+ * server (photos shared by several people are counted once).
  *
  * The dialog is mounted for the current selection, so the preview starts as an
- * upper bound (the sum) and narrows to the exact union once the photo lists are
- * read. A failed lookup keeps the fallback rather than showing zero.
+ * upper bound (the sum) and narrows to the exact union once the server count
+ * arrives. A failed lookup keeps the fallback rather than showing zero.
  */
 function useDistinctPhotoCount(people: PersonDTO[]) {
   const fallback = useMemo(
@@ -31,20 +32,16 @@ function useDistinctPhotoCount(people: PersonDTO[]) {
   const [count, setCount] = useState<number | null>(null)
 
   useEffect(() => {
+    if (people.length === 0) return
     let cancelled = false
-    Promise.all(
-      people.map((person) => fetchPersonPhotos(person.id, 1, 200).catch(() => null)),
-    ).then((results) => {
-      if (cancelled) return
-      const paths = new Set<string>()
-      let resolved = 0
-      for (const result of results) {
-        if (!result) continue
-        resolved++
-        for (const image of result.images ?? []) paths.add(image.path)
-      }
-      if (resolved === people.length) setCount(paths.size)
-    })
+    fetchPeoplePhotoCount(people.map((person) => person.id))
+      .then((result) => {
+        if (cancelled) return
+        setCount(result.count)
+      })
+      .catch(() => {
+        // Keep the sum fallback on failure.
+      })
     return () => {
       cancelled = true
     }

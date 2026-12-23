@@ -6,6 +6,7 @@ import { hasClass } from "@/test/dom"
 interface MockToolCall {
   name: string
   result: string
+  imagePaths?: string[]
 }
 interface MockMessage {
   id: number
@@ -597,6 +598,7 @@ describe("UnifiedLightbox chat result preview", () => {
       {
         name: "semantic_search",
         result: JSON.stringify([{ path: "result.jpg" }, { path: "result2.jpg" }, { path: "original.jpg" }]),
+        imagePaths: ["result.jpg", "result2.jpg", "original.jpg"],
       },
     ],
   }
@@ -970,6 +972,7 @@ describe("UnifiedLightbox chat result preview", () => {
           {
             name: "semantic_search",
             result: JSON.stringify([{ path: "result.jpg" }]),
+            imagePaths: ["result.jpg"],
           },
         ],
       },
@@ -1014,6 +1017,7 @@ describe("UnifiedLightbox chat result preview", () => {
           {
             name: "semantic_search",
             result: JSON.stringify([{ path: "result.jpg" }]),
+            imagePaths: ["result.jpg"],
           },
         ],
       },

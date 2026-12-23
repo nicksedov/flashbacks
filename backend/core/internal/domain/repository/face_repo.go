@@ -20,6 +20,10 @@ type FaceRepository interface {
 	ListImageFilesByPersonID(personID uint, offset, limit int) ([]domain.ImageFile, error)
 	// CountImageFilesByPersonID counts the distinct photos of a person.
 	CountImageFilesByPersonID(personID uint) (int64, error)
+	// CountDistinctImageFilesByPersonIDs counts the distinct photos across a
+	// set of people (photos shared by several people are counted once).
+	// Returns 0 for an empty id list.
+	CountDistinctImageFilesByPersonIDs(personIDs []uint) (int64, error)
 	// ListUnassigned returns the faces that belong to no person, ordered by ID
 	// and paginated. Faces the user detached are included: they are unassigned
 	// until the user assigns them again.
@@ -81,6 +85,19 @@ func (r *gormFaceRepo) CountImageFilesByPersonID(personID uint) (int64, error) {
 	err := r.db.Table("image_files").
 		Joins("INNER JOIN faces ON faces.image_file_id = image_files.id").
 		Where("faces.person_id = ?", personID).
+		Distinct("image_files.id").
+		Count(&count).Error
+	return count, err
+}
+
+func (r *gormFaceRepo) CountDistinctImageFilesByPersonIDs(personIDs []uint) (int64, error) {
+	if len(personIDs) == 0 {
+		return 0, nil
+	}
+	var count int64
+	err := r.db.Model(&domain.ImageFile{}).
+		Joins("INNER JOIN faces ON faces.image_file_id = image_files.id").
+		Where("faces.person_id IN (?)", personIDs).
 		Distinct("image_files.id").
 		Count(&count).Error
 	return count, err

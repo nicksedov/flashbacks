@@ -880,6 +880,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-metadata/gps/batch-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a server-side batch GPS update job */
+        post: operations["createGpsBatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-metadata/gps/batch-job/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the progress and counters of a batch GPS job */
+        get: operations["getGpsBatchJobStatus"];
+        put?: never;
+        post?: never;
+        /** Cancel a running batch GPS job */
+        delete: operations["cancelGpsBatchJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/image-metadata/location-candidates": {
         parameters: {
             query?: never;
@@ -1354,6 +1389,26 @@ export interface paths {
          * @description Returns only the people that carry a name and still have at least one photo, with their photo counts. The rename dialog ranks and filters this small set instead of waiting for the whole people listing.
          */
         get: operations["getPersonSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/photo-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count distinct photos across people
+         * @description Returns the number of distinct photos across the requested people (photos shared by several people are counted once). The ids are a comma-separated query parameter; unknown, duplicate or non-numeric ids and an over-long id list are rejected with 400.
+         */
+        get: operations["getPeoplePhotoCount"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2004,6 +2059,19 @@ export interface components {
         GalleryCalendarResponse: {
             groups?: components["schemas"]["CalendarDateGroup"][];
             nextCursor?: string;
+            dateRange?: components["schemas"]["CalendarDateRange"];
+        };
+        CalendarDateRange: {
+            /** @description Earliest date_taken across all images (YYYY-MM-DD), empty when none */
+            minDate?: string;
+            /** @description Latest date_taken across all images (YYYY-MM-DD), empty when none */
+            maxDate?: string;
+            /** @description Number of images that have a date_taken */
+            totalWithDate?: number;
+            /** @description Calendar months (1-12) that contain at least one image within the applied date filter; absent when no image has a date. */
+            activeMonths?: number[];
+            /** @description Years that contain at least one image within the applied date filter; absent when no image has a date. */
+            activeYears?: number[];
         };
         CalendarDateGroup: {
             /** @description YYYY-MM-DD */
@@ -2258,6 +2326,27 @@ export interface components {
             failed?: number;
             failedFiles?: string[];
         };
+        BatchGpsJobRequest: {
+            paths: string[];
+            lat: number;
+            lng: number;
+        };
+        BatchGpsJobAcceptedResponse: {
+            jobId?: string;
+            total?: number;
+        };
+        BatchGpsJobStatusResponse: {
+            /** @enum {string} */
+            status?: "running" | "completed" | "cancelled";
+            total?: number;
+            processed?: number;
+            success?: number;
+            failed?: number;
+            skipped?: number;
+            nameLocal?: string;
+            nameEng?: string;
+            error?: string;
+        };
         LocationCandidatesResponse: {
             candidates?: components["schemas"]["LocationCandidate"][];
         };
@@ -2509,6 +2598,10 @@ export interface components {
             totalPages?: number;
             hasNextPage?: boolean;
         };
+        PeoplePhotoCountResponse: {
+            /** @description Number of distinct photos across the requested people; photos shared by several people are counted once. */
+            count?: number;
+        };
         ImageFaceDTO: {
             id?: number;
             /** @description The person the face was clustered into; 0 when it belongs to none. */
@@ -2611,6 +2704,8 @@ export interface components {
             arguments?: string;
             /** @description Tool output. Populated in history responses, where the server merges stored tool results into the assistant message. */
             result?: string;
+            /** @description Structured image paths of search-like tool results, stored with the tool call so history replay can render thumbnails without parsing the tool output text. Absent for tools without images. */
+            imagePaths?: string[];
         };
         SendMessageRequest: {
             content: string;
@@ -4030,6 +4125,93 @@ export interface operations {
             };
         };
     };
+    createGpsBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchGpsJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Job accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchGpsJobAcceptedResponse"];
+                };
+            };
+            /** @description Validation error (empty path list, cap exceeded, invalid coordinates) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getGpsBatchJobStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job status snapshot (counters only, no failed file list) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchGpsJobStatusResponse"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancelGpsBatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation acknowledged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLocationCandidates: {
         parameters: {
             query: {
@@ -4728,6 +4910,36 @@ export interface operations {
             };
         };
     };
+    getPeoplePhotoCount: {
+        parameters: {
+            query: {
+                /** @description Comma-separated person ids (max 200) */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Distinct photo count across the requested people */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeoplePhotoCountResponse"];
+                };
+            };
+            /** @description The id list is empty, contains unknown or duplicate ids, or is too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     mergePeople: {
         parameters: {
             query?: never;
@@ -5188,7 +5400,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description AI response (SSE stream or JSON) */
+            /** @description AI response (SSE stream or JSON). SSE tool_result events carry an optional imagePaths array with the structured image paths of search-like results. */
             200: {
                 headers: {
                     [name: string]: unknown;

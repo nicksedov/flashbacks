@@ -298,6 +298,7 @@ var AppSet = wire.NewSet(
 	ProvideLlmOcrService,
 	ProvideLlmCatalogService,
 	ProvideBackgroundSyncManager,
+	ProvideGpsBatchJobService,
 	ProvideTagScanManager,
 	ProvideEmbeddingBackfillManager,
 	ProvideFaceRecognitionManager,
@@ -347,6 +348,23 @@ func ProvideBackgroundSyncManager(
 	exifClient imaging.ExifClient,
 ) *imaging.BackgroundSyncManager {
 	return imaging.NewBackgroundSyncManager(db, thumbnailService, geolocationService, exifClient)
+}
+
+// ProvideGpsBatchJobService creates the server-side batch GPS job service.
+// The geolocation service resolves location names once per job; it may be nil
+// (jobs then run without names).
+func ProvideGpsBatchJobService(
+	imageFileRepo repository.ImageFileRepository,
+	metadataRepo repository.MetadataRepository,
+	exifClient imaging.ExifClient,
+	settingsLoader *helpers.SettingsLoader,
+	geolocationService *geocoder.GeolocationService,
+) *imaging.GpsBatchJobService {
+	var resolver imaging.GPSJobResolver
+	if geolocationService != nil {
+		resolver = geolocationService
+	}
+	return imaging.NewGpsBatchJobService(imageFileRepo, metadataRepo, exifClient, settingsLoader, resolver)
 }
 
 // ProvideTagScanManager creates the tag scan manager.

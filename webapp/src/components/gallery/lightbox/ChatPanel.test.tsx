@@ -26,6 +26,7 @@ const searchMessage: ChatMessage = {
         { path: "result1.jpg", score: 0.9 },
         { path: "result2.jpg", score: 0.8 },
       ]),
+      imagePaths: ["result1.jpg", "result2.jpg"],
     },
   ],
   createdAt: "2024-01-01T00:00:00Z",
@@ -42,6 +43,7 @@ const manyResults: ChatMessage = {
       result: JSON.stringify(
         Array.from({ length: 11 }, (_, i) => ({ path: `result${i + 1}.jpg`, score: 0.9 - i / 100 })),
       ),
+      imagePaths: Array.from({ length: 11 }, (_, i) => `result${i + 1}.jpg`),
     },
   ],
   createdAt: "2024-01-01T00:00:00Z",
@@ -189,6 +191,7 @@ describe("ChatPanel reloaded history rendering", () => {
             { path: "exists.jpg", score: 0.9 },
             { path: "deleted.jpg", score: 0.8 },
           ]),
+          imagePaths: ["exists.jpg", "deleted.jpg"],
         },
       ],
       createdAt: "2024-01-01T00:00:00Z",
@@ -206,6 +209,25 @@ describe("ChatPanel reloaded history rendering", () => {
       expect(thumbnails).toHaveLength(1)
     })
     expect(container.querySelector('[data-slot="chat-result-thumbnail"]')?.getAttribute("title")).toBe("exists.jpg")
+  })
+
+  it("renders no thumbnail row for a tool result without structured imagePaths", async () => {
+    const noPaths: ChatMessage = {
+      id: 14,
+      role: "assistant",
+      content: "Results",
+      toolCalls: [
+        {
+          name: "semantic_search",
+          arguments: "{}",
+          result: JSON.stringify([{ path: "orphan.jpg", score: 0.9 }]),
+        },
+      ],
+      createdAt: "2024-01-01T00:00:00Z",
+    }
+    const { container } = renderPanel([noPaths])
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(container.querySelectorAll('[data-slot="chat-result-thumbnail"]')).toHaveLength(0)
   })
 
   it("renders a localized name for every registered tool call", () => {

@@ -31,6 +31,7 @@ const THUMBNAIL_DATA_URL = "data:image/webp;base64,UklGRhIAAABXRUJQVlA4"
 const endpoints = vi.hoisted(() => ({
   fetchPeople: vi.fn(),
   fetchPersonPhotos: vi.fn(),
+  fetchPeoplePhotoCount: vi.fn(),
   fetchThumbnail: vi.fn(),
   renamePerson: vi.fn(),
   mergePeople: vi.fn(),
@@ -81,6 +82,8 @@ beforeEach(() => {
     totalPages: 1,
     hasNextPage: false,
   })
+  endpoints.fetchPeoplePhotoCount.mockReset()
+  endpoints.fetchPeoplePhotoCount.mockResolvedValue({ count: 0 })
   endpoints.fetchThumbnail.mockReset()
   endpoints.fetchThumbnail.mockResolvedValue({ thumbnail: THUMBNAIL_DATA_URL })
 })
@@ -296,14 +299,8 @@ describe("PeopleTab", () => {
         { id: 2, name: "Bob", photoCount: 1, coverThumbnail: "" },
       ],
     })
-    endpoints.fetchPersonPhotos.mockResolvedValue({
-      images: [{ id: 1, path: "/gallery/shared.jpg", fileName: "shared.jpg" }],
-      totalImages: 1,
-      currentPage: 1,
-      pageSize: 200,
-      totalPages: 1,
-      hasNextPage: false,
-    })
+    // The server computes the distinct union count for the selected people.
+    endpoints.fetchPeoplePhotoCount.mockResolvedValue({ count: 1 })
     endpoints.mergePeople.mockResolvedValue({
       id: 1,
       name: "Василиса",

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	recognition "github.com/flashbacks/core/internal/application/faces"
@@ -94,6 +96,57 @@ func TestHandleGetPeople_ListsWithCoverAndCount(t *testing.T) {
 	require.Len(t, resp.People, 1)
 	require.Equal(t, 2, resp.People[0].PhotoCount)
 	require.NotEmpty(t, resp.People[0].CoverThumbnail)
+}
+
+// TestHandleGetPeoplePhotoCount guards the distinct photo-count endpoint:
+// overlapping people count shared photos once, unknown ids are rejected, and
+// an over-long id list is rejected.
+func TestHandleGetPeoplePhotoCount(t *testing.T) {
+	svc, db, cleanup := newFacesTestServer(t)
+	defer cleanup()
+
+	anna := domain.Person{Name: "Anna"}
+	boris := domain.Person{Name: "Boris"}
+	require.NoError(t, svc.personRepo.Create(&anna))
+	require.NoError(t, svc.personRepo.Create(&boris))
+
+	shared := testutil.SeedImageFile(t, db, "/gallery/shared.jpg", "h-shared", 10)
+	annaOnly := testutil.SeedImageFile(t, db, "/gallery/anna.jpg", "h-anna", 20)
+	require.NoError(t, svc.faceRepo.Create(&domain.Face{ImageFileID: shared.ID, PersonID: anna.ID}))
+	require.NoError(t, svc.faceRepo.Create(&domain.Face{ImageFileID: shared.ID, PersonID: boris.ID}))
+	require.NoError(t, svc.faceRepo.Create(&domain.Face{ImageFileID: annaOnly.ID, PersonID: anna.ID}))
+
+	// Overlapping people: 2 distinct photos (shared + anna-only).
+	w := serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count?ids="+strconv.FormatUint(uint64(anna.ID), 10)+","+strconv.FormatUint(uint64(boris.ID), 10), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp dto.PeoplePhotoCountResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Equal(t, 2, resp.Count)
+
+	// Unknown id is a validation error.
+	w = serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count?ids=999999", nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Non-numeric id is a validation error.
+	w = serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count?ids=abc", nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Duplicate ids are a validation error.
+	dup := strconv.FormatUint(uint64(anna.ID), 10)
+	w = serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count?ids="+dup+","+dup, nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Empty ids parameter is a validation error.
+	w = serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count", nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Over-long id list is a validation error.
+	many := make([]string, MaxPeoplePhotoCountIDs+1)
+	for i := range many {
+		many[i] = strconv.FormatUint(uint64(anna.ID), 10)
+	}
+	w = serveHandler(svc.handleGetPeoplePhotoCount, http.MethodGet, "/api/people/photo-count?ids="+strings.Join(many, ","), nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // TestHandleGetPersonSuggestions_ListsNamedOnly guards GET

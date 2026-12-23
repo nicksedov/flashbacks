@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	recognition "github.com/flashbacks/core/internal/application/faces"
 	"github.com/flashbacks/core/internal/application/people"
@@ -113,6 +114,70 @@ func (s *Server) handleGetPersonPhotos(c *gin.Context) {
 		TotalPages:  pag.TotalPages,
 		HasNextPage: pag.HasNextPage,
 	})
+}
+
+// MaxPeoplePhotoCountIDs caps the number of person ids the photo-count
+// endpoint accepts in one request.
+const MaxPeoplePhotoCountIDs = 200
+
+// handleGetPeoplePhotoCount returns the number of distinct photos across the
+// requested people (ids as a comma-separated `ids` query parameter). Photos
+// shared by several people are counted once. Unknown or non-numeric ids and
+// an over-long id list are rejected with 400.
+func (s *Server) handleGetPeoplePhotoCount(c *gin.Context) {
+	raw := c.Query("ids")
+	if raw == "" {
+		c.JSON(http.StatusBadRequest, i18n.CreateValidationError(i18n.MsgPeopleInvalidIDs))
+		return
+	}
+
+	parts := strings.Split(raw, ",")
+	if len(parts) > MaxPeoplePhotoCountIDs {
+		c.JSON(http.StatusBadRequest, i18n.CreateValidationError(i18n.MsgPeopleInvalidIDs))
+		return
+	}
+
+	ids := make([]uint, 0, len(parts))
+	seen := make(map[uint]bool, len(parts))
+	for _, part := range parts {
+		id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 32)
+		if err != nil || id == 0 {
+			c.JSON(http.StatusBadRequest, i18n.CreateValidationError(i18n.MsgPeopleInvalidIDs))
+			return
+		}
+		if seen[uint(id)] {
+			c.JSON(http.StatusBadRequest, i18n.CreateValidationError(i18n.MsgPeopleInvalidIDs))
+			return
+		}
+		seen[uint(id)] = true
+		ids = append(ids, uint(id))
+	}
+
+	// Reject ids that do not exist so a stale client list surfaces as a
+	// validation error instead of silently undercounting.
+	people, err := s.personRepo.List()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgAuthInternalError))
+		return
+	}
+	known := make(map[uint]bool, len(people))
+	for _, person := range people {
+		known[person.ID] = true
+	}
+	for _, id := range ids {
+		if !known[id] {
+			c.JSON(http.StatusBadRequest, i18n.CreateValidationError(i18n.MsgPeopleInvalidIDs))
+			return
+		}
+	}
+
+	count, err := s.faceRepo.CountDistinctImageFilesByPersonIDs(ids)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, i18n.ErrorResponse(i18n.MsgAuthInternalError))
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.PeoplePhotoCountResponse{Count: int(count)})
 }
 
 // handleGetFacesStatus returns the face recognition job status.

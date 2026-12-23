@@ -210,26 +210,15 @@ function MessageBubble({
   )
 }
 
-// Extract image paths from tool call results (search tools return paths)
+// Collect structured image paths from tool call results. The backend now
+// carries imagePaths on search-like tool results (SSE tool_result events and
+// merged history), so no text parsing is needed.
 function extractImagePaths(message: ChatMessage): string[] {
   if (!message.toolCalls) return []
   const paths: string[] = []
   for (const tc of message.toolCalls) {
-    if ((tc.name.startsWith("search_") || tc.name === "semantic_search") && tc.result) {
-      try {
-        const parsed = JSON.parse(tc.result)
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            if (item.path) paths.push(item.path)
-          }
-        } else if (parsed.images && Array.isArray(parsed.images)) {
-          for (const item of parsed.images) {
-            if (item.path) paths.push(item.path)
-          }
-        }
-      } catch {
-        // Not JSON, skip
-      }
+    if (tc.imagePaths && tc.imagePaths.length > 0) {
+      paths.push(...tc.imagePaths)
     }
   }
   return paths

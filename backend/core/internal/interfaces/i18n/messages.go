@@ -173,6 +173,9 @@ const (
 	MsgGpsNotJpeg            MessageKey = "geocode.not_jpeg"
 	MsgGpsBackupFailed       MessageKey = "geocode.backup_failed"
 	MsgBatchGpsNoPaths       MessageKey = "batch_gps.no_paths"
+	MsgBatchGpsJobTooMany    MessageKey = "batch_gps.job_too_many_paths"
+	MsgBatchGpsJobNotFound   MessageKey = "batch_gps.job_not_found"
+	MsgBatchGpsJobCancelled  MessageKey = "batch_gps.job_cancelled"
 
 	// Smart search messages
 	MsgSmartSearchFailed        MessageKey = "smart.search_failed"
@@ -221,6 +224,9 @@ const (
 	// MsgPeopleNameTaken is answered with 409 when a person's name is already
 	// held by another person; the body also carries that person as `conflict`.
 	MsgPeopleNameTaken MessageKey = "people.name_taken"
+	// MsgPeopleInvalidIDs is answered with 400 when the photo-count endpoint
+	// receives unknown/duplicate person ids or too many ids at once.
+	MsgPeopleInvalidIDs MessageKey = "people.invalid_ids"
 
 	// Move files messages
 	MsgMoveFilesTargetDirRequired MessageKey = "move_files.target_dir_required"

@@ -33,6 +33,7 @@ type App struct {
 	OcrManager        *imaging.OcrManager
 	LlmOcrService     *imaging.LlmOcrService
 	BackgroundSync    *imaging.BackgroundSyncManager
+	GpsBatchJobs      *imaging.GpsBatchJobService
 	TagScanManager    *imaging.TagScanManager
 	EmbeddingBackfill *imaging.EmbeddingBackfillManager
 	FaceRecognition   *recognition.Manager
@@ -180,6 +181,9 @@ func (app *App) Shutdown() {
 	}
 	if app.BackgroundSync != nil {
 		app.BackgroundSync.Stop()
+	}
+	if app.GpsBatchJobs != nil {
+		app.GpsBatchJobs.StopAll()
 	}
 	if app.LlmOcrService != nil {
 		app.LlmOcrService.Stop()

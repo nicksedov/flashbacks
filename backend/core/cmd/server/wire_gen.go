@@ -33,6 +33,10 @@ func InitializeApp() (*App, error) {
 	geolocationService := di.ProvideGeolocationService(db, nominatimClient)
 	exifClient := di.ProvideExifClient(appConfig, bootstrap)
 	backgroundSyncManager := di.ProvideBackgroundSyncManager(db, thumbnailProvider, geolocationService, exifClient)
+	imageFileRepository := di.ProvideImageFileRepo(db)
+	metadataRepository := di.ProvideMetadataRepo(db)
+	settingsLoader := di.ProvideSettingsLoader(db)
+	gpsBatchJobService := di.ProvideGpsBatchJobService(imageFileRepository, metadataRepository, exifClient, settingsLoader, geolocationService)
 	float64_2 := di.ProvideMaxMegapixels(appConfig)
 	tagScanManager := di.ProvideTagScanManager(db, llmOcrService, float64_2)
 	embeddingBackfillManager := di.ProvideEmbeddingBackfillManager(db)
@@ -47,7 +51,6 @@ func InitializeApp() (*App, error) {
 	thumbnailBatch := di.ProvideThumbnailBatch(thumbnailProvider)
 	clusterStorage := di.ProvideClusterStorage()
 	galleryAccess := di.ProvideGalleryAccess(db)
-	settingsLoader := di.ProvideSettingsLoader(db)
 	llmFactory := di.ProvideLLMFactory(db, float64_2)
 	fileMover := di.ProvideFileMover(db)
 	i18nService, err := di.ProvideI18nService()
@@ -62,11 +65,9 @@ func InitializeApp() (*App, error) {
 	agent := di.ProvideAgent(conversationService, flashbacksMCPServer, agentConfig)
 	personRepository := di.ProvidePersonRepo(db)
 	faceRepository := di.ProvideFaceRepo(db)
-	imageFileRepository := di.ProvideImageFileRepo(db)
 	catalog := di.ProvidePeopleCatalog(db, personRepository, faceRepository, personReferenceRepository, imageFileRepository)
 	galleryFolderRepository := di.ProvideGalleryFolderRepo(db)
 	llmRepository := di.ProvideLlmRepo(db)
-	metadataRepository := di.ProvideMetadataRepo(db)
 	ocrRepository := di.ProvideOcrRepo(db)
 	imageTagRepository := di.ProvideImageTagRepo(db)
 	ttlCache := di.ProvideAppSettingsCache(appConfig)
@@ -81,6 +82,7 @@ func InitializeApp() (*App, error) {
 		OcrManager:           ocrManager,
 		LlmOcrService:        llmOcrService,
 		BackgroundSync:       backgroundSyncManager,
+		GpsBatchJobs:         gpsBatchJobService,
 		TagScanManager:       tagScanManager,
 		EmbeddingBackfill:    embeddingBackfillManager,
 		FaceRecognition:      manager,

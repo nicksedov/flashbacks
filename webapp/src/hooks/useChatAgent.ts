@@ -148,7 +148,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
 
     // Track streaming assistant message
     let assistantContent = ""
-    const toolCallStates: Array<{ name: string; status: string; result: string }> = []
+    const toolCallStates: Array<{ name: string; status: string; result: string; imagePaths?: string[] }> = []
 
     const abortController = new AbortController()
     abortRef.current = abortController
@@ -172,6 +172,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
                     name: tc.name,
                     arguments: "",
                     result: tc.result,
+                    imagePaths: tc.imagePaths,
                   })),
                 }
               } else {
@@ -184,6 +185,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
                     name: tc.name,
                     arguments: "",
                     result: tc.result,
+                    imagePaths: tc.imagePaths,
                   })),
                   createdAt: new Date().toISOString(),
                 })
@@ -198,6 +200,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
             if (tc) {
               tc.status = "completed"
               tc.result = event.result
+              tc.imagePaths = event.imagePaths
             }
             setMessages(prev => {
               const updated = [...prev]
@@ -209,6 +212,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
                     name: t.name,
                     arguments: "",
                     result: t.result,
+                    imagePaths: t.imagePaths,
                   })),
                 }
               }
@@ -233,7 +237,7 @@ export function useChatAgent(language: string = "en"): UseChatAgentReturn {
                   role: "assistant",
                   content: assistantContent,
                   toolCalls: toolCallStates.length > 0
-                    ? toolCallStates.map(tc => ({ name: tc.name, arguments: "", result: tc.result }))
+                    ? toolCallStates.map(tc => ({ name: tc.name, arguments: "", result: tc.result, imagePaths: tc.imagePaths }))
                     : undefined,
                   createdAt: new Date().toISOString(),
                 })

@@ -36,6 +36,7 @@ type ServerDeps struct {
 	OcrManager           *imaging.OcrManager
 	LlmOcrService        *imaging.LlmOcrService
 	BackgroundSync       *imaging.BackgroundSyncManager
+	GpsBatchJobs         *imaging.GpsBatchJobService
 	TagScanManager       *imaging.TagScanManager
 	EmbeddingBackfill    *imaging.EmbeddingBackfillManager
 	FaceRecognition      *recognition.Manager
@@ -84,6 +85,7 @@ type Server struct {
 	ocrManager           *imaging.OcrManager
 	llmOcrService        *imaging.LlmOcrService
 	backgroundSync       *imaging.BackgroundSyncManager
+	gpsBatchJobs         *imaging.GpsBatchJobService
 	tagScanManager       *imaging.TagScanManager
 	embeddingBackfill    *imaging.EmbeddingBackfillManager
 	faceRecognition      *recognition.Manager
@@ -132,6 +134,7 @@ func NewServer(deps ServerDeps) *Server {
 		ocrManager:           deps.OcrManager,
 		llmOcrService:        deps.LlmOcrService,
 		backgroundSync:       deps.BackgroundSync,
+		gpsBatchJobs:         deps.GpsBatchJobs,
 		tagScanManager:       deps.TagScanManager,
 		embeddingBackfill:    deps.EmbeddingBackfill,
 		faceRecognition:      deps.FaceRecognition,

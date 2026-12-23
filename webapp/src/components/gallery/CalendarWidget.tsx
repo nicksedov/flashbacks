@@ -47,38 +47,24 @@ export function CalendarWidget({
 }: CalendarWidgetProps) {
   const { t } = useTranslation()
 
-  // Compute which months have images across all years in the date range
+  // Months/years with images come from the server aggregates (exact sets,
+  // already narrowed by the applied date filter). Fall back to the current
+  // year when the server has not reported any dated images.
   const monthsWithImages = useMemo(() => {
     const monthSet = new Set<number>()
-    if (dateRange.minDate && dateRange.maxDate) {
-      const minDate = new Date(dateRange.minDate + "T00:00:00")
-      const maxDate = new Date(dateRange.maxDate + "T00:00:00")
-      for (let y = minDate.getFullYear(); y <= maxDate.getFullYear(); y++) {
-        for (let m = 0; m < 12; m++) {
-          // A month is "active" if it falls within the data range
-          const monthStart = new Date(y, m, 1)
-          const monthEnd = new Date(y, m + 1, 0)
-          if (monthEnd >= minDate && monthStart <= maxDate) {
-            monthSet.add(m)
-          }
-        }
-      }
+    for (const m of dateRange.activeMonths ?? []) {
+      if (m >= 1 && m <= 12) monthSet.add(m - 1)
     }
     return monthSet
-  }, [dateRange.minDate, dateRange.maxDate])
+  }, [dateRange.activeMonths])
 
-  // Compute which years have images
   const yearsWithImages = useMemo(() => {
     const yearSet = new Set<number>()
-    if (dateRange.minDate && dateRange.maxDate) {
-      const minYear = new Date(dateRange.minDate + "T00:00:00").getFullYear()
-      const maxYear = new Date(dateRange.maxDate + "T00:00:00").getFullYear()
-      for (let y = minYear; y <= maxYear; y++) {
-        yearSet.add(y)
-      }
+    for (const y of dateRange.activeYears ?? []) {
+      yearSet.add(y)
     }
     return yearSet
-  }, [dateRange.minDate, dateRange.maxDate])
+  }, [dateRange.activeYears])
 
   // Custom dropdown state
   const [monthOpen, setMonthOpen] = useState(false)
@@ -99,16 +85,12 @@ export function CalendarWidget({
 
   const currentYear = calendarViewDate.getFullYear()
   const yearList = useMemo(() => {
-    let startYear = currentYear - 5
-    let endYear = currentYear + 5
-    if (dateRange.minDate && dateRange.maxDate) {
-      startYear = new Date(dateRange.minDate + "T00:00:00").getFullYear()
-      endYear = new Date(dateRange.maxDate + "T00:00:00").getFullYear()
+    // Exact years with images from the server; fall back to the current year.
+    if (yearsWithImages.size > 0) {
+      return Array.from(yearsWithImages).sort((a, b) => a - b)
     }
-    const list: number[] = []
-    for (let y = startYear; y <= endYear; y++) list.push(y)
-    return list
-  }, [currentYear, dateRange.minDate, dateRange.maxDate])
+    return [currentYear]
+  }, [currentYear, yearsWithImages])
 
   const prevMonth = () => {
     onMonthChange(new Date(calendarViewDate.getFullYear(), calendarViewDate.getMonth() - 1, 1))

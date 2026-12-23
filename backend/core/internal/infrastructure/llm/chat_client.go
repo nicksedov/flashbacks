@@ -21,6 +21,10 @@ type ToolCall struct {
 	// Result carries the tool output. It is not sent to LLM providers
 	// (populated only server-side when merging history for the API).
 	Result string `json:"result,omitempty"`
+	// ImagePaths carries structured image paths of search-like tool
+	// results. It is populated server-side when merging stored tool
+	// results into history and is never sent to LLM providers.
+	ImagePaths []string `json:"imagePaths,omitempty"`
 }
 
 // ToolDefinition describes an available tool to the LLM using JSON Schema for parameters.

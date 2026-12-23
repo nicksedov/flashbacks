@@ -156,10 +156,11 @@ func (s *Server) handleGetMessages(c *gin.Context) {
 						args = "{}"
 					}
 					toolCalls = append(toolCalls, dto.ToolCallInfo{
-						ID:        tc.ID,
-						Name:      tc.Name,
-						Arguments: args,
-						Result:    tc.Result,
+						ID:         tc.ID,
+						Name:       tc.Name,
+						Arguments:  args,
+						Result:     tc.Result,
+						ImagePaths: tc.ImagePaths,
 					})
 				}
 				d.ToolCalls = toolCalls
@@ -220,6 +221,7 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 				Error:      event.Error,
 				TokenCount: event.TokenCount,
 				MaxTokens:  event.MaxTokens,
+				ImagePaths: event.ImagePaths,
 				// DeepSeek-specific extended usage fields
 				PromptTokens:          event.PromptTokens,
 				CompletionTokens:      event.CompletionTokens,

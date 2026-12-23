@@ -1057,6 +1057,60 @@ paths:
               schema:
                 $ref: "#/components/schemas/BatchUpdateGpsResponse"
 
+  /api/image-metadata/gps/batch-job:
+    post:
+      summary: Submit a server-side batch GPS update job
+      operationId: createGpsBatchJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchGpsJobRequest"
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchGpsJobAcceptedResponse"
+        "400":
+          description: Validation error (empty path list, cap exceeded, invalid coordinates)
+
+  /api/image-metadata/gps/batch-job/{id}:
+    get:
+      summary: Get the progress and counters of a batch GPS job
+      operationId: getGpsBatchJobStatus
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Job status snapshot (counters only, no failed file list)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchGpsJobStatusResponse"
+        "404":
+          description: Job not found
+    delete:
+      summary: Cancel a running batch GPS job
+      operationId: cancelGpsBatchJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cancellation acknowledged
+        "404":
+          description: Job not found
+
   /api/image-metadata/location-candidates:
     get:
       summary: Get location candidates from same-day photos with GPS
@@ -1572,6 +1626,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/PeopleResponse"
 
+  /api/people/photo-count:
+    get:
+      summary: Count distinct photos across people
+      description: >-
+        Returns the number of distinct photos across the requested people
+        (photos shared by several people are counted once). The ids are a
+        comma-separated query parameter; unknown, duplicate or non-numeric ids
+        and an over-long id list are rejected with 400.
+      operationId: getPeoplePhotoCount
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: Comma-separated person ids (max 200)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Distinct photo count across the requested people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeoplePhotoCountResponse"
+        "400":
+          description: The id list is empty, contains unknown or duplicate ids, or is too long
+
   /api/people/merge:
     post:
       summary: Merge people into one person
@@ -1889,7 +1969,10 @@ paths:
               $ref: "#/components/schemas/SendMessageRequest"
       responses:
         "200":
-          description: AI response (SSE stream or JSON)
+          description: >
+            AI response (SSE stream or JSON). SSE tool_result events carry an
+            optional imagePaths array with the structured image paths of
+            search-like results.
           content:
             text/event-stream:
               schema:
@@ -2510,6 +2593,35 @@ components:
             $ref: "#/components/schemas/CalendarDateGroup"
         nextCursor:
           type: string
+        dateRange:
+          $ref: "#/components/schemas/CalendarDateRange"
+
+    CalendarDateRange:
+      type: object
+      properties:
+        minDate:
+          type: string
+          description: Earliest date_taken across all images (YYYY-MM-DD), empty when none
+        maxDate:
+          type: string
+          description: Latest date_taken across all images (YYYY-MM-DD), empty when none
+        totalWithDate:
+          type: integer
+          description: Number of images that have a date_taken
+        activeMonths:
+          type: array
+          items:
+            type: integer
+          description: >
+            Calendar months (1-12) that contain at least one image within the
+            applied date filter; absent when no image has a date.
+        activeYears:
+          type: array
+          items:
+            type: integer
+          description: >
+            Years that contain at least one image within the applied date
+            filter; absent when no image has a date.
 
     CalendarDateGroup:
       type: object
@@ -3046,6 +3158,54 @@ components:
           items:
             type: string
 
+    BatchGpsJobRequest:
+      type: object
+      required:
+        - paths
+        - lat
+        - lng
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+          maxItems: 5000
+        lat:
+          type: number
+        lng:
+          type: number
+
+    BatchGpsJobAcceptedResponse:
+      type: object
+      properties:
+        jobId:
+          type: string
+        total:
+          type: integer
+
+    BatchGpsJobStatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [running, completed, cancelled]
+        total:
+          type: integer
+        processed:
+          type: integer
+        success:
+          type: integer
+        failed:
+          type: integer
+        skipped:
+          type: integer
+        nameLocal:
+          type: string
+        nameEng:
+          type: string
+        error:
+          type: string
+
     LocationCandidatesResponse:
       type: object
       properties:
@@ -3576,6 +3736,15 @@ components:
         hasNextPage:
           type: boolean
 
+    PeoplePhotoCountResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+          description: >
+            Number of distinct photos across the requested people; photos
+            shared by several people are counted once.
+
     ImageFaceDTO:
       type: object
       properties:
@@ -3797,6 +3966,14 @@ components:
           description: >
             Tool output. Populated in history responses, where the server
             merges stored tool results into the assistant message.
+        imagePaths:
+          type: array
+          items:
+            type: string
+          description: >
+            Structured image paths of search-like tool results, stored with
+            the tool call so history replay can render thumbnails without
+            parsing the tool output text. Absent for tools without images.
 
     SendMessageRequest:
       type: object

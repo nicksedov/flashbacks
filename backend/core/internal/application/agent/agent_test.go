@@ -14,7 +14,7 @@ import (
 // mockToolProvider implements ToolProvider for testing.
 type mockToolProvider struct {
 	tools      []llm.ToolDefinition
-	executeMap map[string]func(args json.RawMessage) (string, error)
+	executeMap map[string]func(args json.RawMessage) (ToolExecutionResult, error)
 	// currentImagePath records the last image path bound by the agent.
 	currentImagePath string
 }
@@ -23,11 +23,11 @@ func (m *mockToolProvider) ToolDefinitions() []llm.ToolDefinition {
 	return m.tools
 }
 
-func (m *mockToolProvider) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (string, error) {
+func (m *mockToolProvider) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (ToolExecutionResult, error) {
 	if fn, ok := m.executeMap[name]; ok {
 		return fn(arguments)
 	}
-	return "", fmt.Errorf("unknown tool: %s", name)
+	return ToolExecutionResult{}, fmt.Errorf("unknown tool: %s", name)
 }
 
 func (m *mockToolProvider) SetCurrentImagePath(imagePath string) {
@@ -54,7 +54,7 @@ func TestAgent_NoToolCalls(t *testing.T) {
 		tools: []llm.ToolDefinition{
 			{Name: "describe_image", Description: "Describe an image"},
 		},
-		executeMap: map[string]func(json.RawMessage) (string, error){},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){},
 	}
 
 	agent := NewAgent(convSvc, toolProvider, DefaultAgentConfig())
@@ -120,9 +120,9 @@ func TestAgent_SingleToolCall(t *testing.T) {
 		tools: []llm.ToolDefinition{
 			{Name: "describe_image", Description: "Describe an image"},
 		},
-		executeMap: map[string]func(json.RawMessage) (string, error){
-			"describe_image": func(args json.RawMessage) (string, error) {
-				return "A fluffy cat sitting on a couch", nil
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"describe_image": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{Output: "A fluffy cat sitting on a couch"}, nil
 			},
 		},
 	}
@@ -214,12 +214,15 @@ func TestAgent_MultipleToolCalls(t *testing.T) {
 			{Name: "generate_tags", Description: "Generate tags"},
 			{Name: "semantic_search", Description: "Semantic search"},
 		},
-		executeMap: map[string]func(json.RawMessage) (string, error){
-			"generate_tags": func(args json.RawMessage) (string, error) {
-				return `["cat","couch","indoor"]`, nil
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"generate_tags": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{Output: `["cat","couch","indoor"]`}, nil
 			},
-			"semantic_search": func(args json.RawMessage) (string, error) {
-				return `[{"path":"/img1.jpg"},{"path":"/img2.jpg"},{"path":"/img3.jpg"}]`, nil
+			"semantic_search": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{
+					Output:     `[{"path":"/img1.jpg"},{"path":"/img2.jpg"},{"path":"/img3.jpg"}]`,
+					ImagePaths: []string{"/img1.jpg", "/img2.jpg", "/img3.jpg"},
+				}, nil
 			},
 		},
 	}
@@ -264,8 +267,10 @@ func TestAgent_MaxToolRounds(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools: []llm.ToolDefinition{{Name: "test_tool"}},
-		executeMap: map[string]func(json.RawMessage) (string, error){
-			"test_tool": func(args json.RawMessage) (string, error) { return "ok", nil },
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"test_tool": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{Output: "ok"}, nil
+			},
 		},
 	}
 
@@ -312,9 +317,9 @@ func TestAgent_ToolError(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools: []llm.ToolDefinition{{Name: "describe_image"}},
-		executeMap: map[string]func(json.RawMessage) (string, error){
-			"describe_image": func(args json.RawMessage) (string, error) {
-				return "", fmt.Errorf("image not found")
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"describe_image": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{}, fmt.Errorf("image not found")
 			},
 		},
 	}
@@ -353,7 +358,7 @@ func TestAgent_NilEventHandler(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools:      []llm.ToolDefinition{},
-		executeMap: map[string]func(json.RawMessage) (string, error){},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){},
 	}
 
 	agent := NewAgent(convSvc, toolProvider, DefaultAgentConfig())
@@ -402,7 +407,7 @@ func TestAgent_TokenLimitEnforcement(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools:      []llm.ToolDefinition{},
-		executeMap: map[string]func(json.RawMessage) (string, error){},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){},
 	}
 
 	// Custom max tokens = 50, but token_count is 100 => should block
@@ -467,7 +472,7 @@ func TestAgent_TokenLimitCustomOverride(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools:      []llm.ToolDefinition{},
-		executeMap: map[string]func(json.RawMessage) (string, error){},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){},
 	}
 
 	// Config default is 128000, but pass maxTokens=50 as override
@@ -480,6 +485,107 @@ func TestAgent_TokenLimitCustomOverride(t *testing.T) {
 	}
 	if resp.Message != "Token limit reached." {
 		t.Errorf("expected token limit message with custom override, got %q", resp.Message)
+	}
+}
+
+func TestAgent_ImagePathsInToolResultEvent(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	convSvc := NewConversationService(db)
+	conv, _ := convSvc.CreateConversation(context.Background(), 1, "/test.jpg", "en")
+
+	mockLLM := &mockChatClient{
+		responses: []*llm.ChatResponse{
+			{
+				Message: llm.ChatMessage{
+					Role: "assistant",
+					ToolCalls: []llm.ToolCall{
+						{ID: "call_1", Name: "semantic_search", Arguments: json.RawMessage(`{"query":"cat"}`)},
+					},
+				},
+				StopReason: "tool_use",
+			},
+			{
+				Message:    llm.ChatMessage{Role: "assistant", Content: "Found 2 similar images."},
+				StopReason: "end_turn",
+			},
+		},
+	}
+
+	toolProvider := &mockToolProvider{
+		tools: []llm.ToolDefinition{{Name: "semantic_search"}},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"semantic_search": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{
+					Output:     `[{"path":"/img1.jpg"},{"path":"/img2.jpg"}]`,
+					ImagePaths: []string{"/img1.jpg", "/img2.jpg"},
+				}, nil
+			},
+		},
+	}
+
+	ag := NewAgent(convSvc, toolProvider, DefaultAgentConfig())
+
+	var events []ToolEvent
+	resp, err := ag.ProcessMessage(context.Background(), conv.ID, "Find similar", mockLLM, func(e ToolEvent) {
+		events = append(events, e)
+	}, 0)
+	if err != nil {
+		t.Fatalf("ProcessMessage failed: %v", err)
+	}
+	if len(resp.ToolCalls) != 1 {
+		t.Fatalf("expected 1 tool call, got %d", len(resp.ToolCalls))
+	}
+
+	// The tool_result SSE event carries the structured image paths.
+	var toolResult *ToolEvent
+	for i := range events {
+		if events[i].Type == "tool_result" {
+			toolResult = &events[i]
+		}
+	}
+	if toolResult == nil {
+		t.Fatal("missing tool_result event")
+	}
+	if len(toolResult.ImagePaths) != 2 ||
+		toolResult.ImagePaths[0] != "/img1.jpg" || toolResult.ImagePaths[1] != "/img2.jpg" {
+		t.Errorf("expected imagePaths [/img1.jpg /img2.jpg] on tool_result event, got %v", toolResult.ImagePaths)
+	}
+
+	// The response ToolCallInfo carries them too.
+	if len(resp.ToolCalls[0].ImagePaths) != 2 {
+		t.Errorf("expected 2 imagePaths on ToolCallInfo, got %v", resp.ToolCalls[0].ImagePaths)
+	}
+
+	// The persisted ToolCallsJSON folds imagePaths into each stored call.
+	msgs, err := convSvc.GetMessages(context.Background(), conv.ID)
+	if err != nil {
+		t.Fatalf("GetMessages failed: %v", err)
+	}
+	var foundStored bool
+	for _, m := range msgs {
+		if m.Role != "assistant" || m.ToolCallsJSON == "" {
+			continue
+		}
+		var stored []llm.ToolCall
+		if err := json.Unmarshal([]byte(m.ToolCallsJSON), &stored); err != nil {
+			t.Fatalf("invalid stored ToolCallsJSON: %v", err)
+		}
+		for _, tc := range stored {
+			if tc.Name == "semantic_search" {
+				foundStored = true
+				if len(tc.ImagePaths) != 2 || tc.ImagePaths[0] != "/img1.jpg" {
+					t.Errorf("stored tool call missing imagePaths: %v", tc.ImagePaths)
+				}
+				if tc.Result == "" {
+					t.Error("stored tool call missing result")
+				}
+			}
+		}
+	}
+	if !foundStored {
+		t.Error("stored ToolCallsJSON does not contain the semantic_search call")
 	}
 }
 
@@ -501,7 +607,7 @@ func TestAgent_TokenUsageEvent(t *testing.T) {
 
 	toolProvider := &mockToolProvider{
 		tools:      []llm.ToolDefinition{},
-		executeMap: map[string]func(json.RawMessage) (string, error){},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){},
 	}
 
 	config := DefaultAgentConfig()

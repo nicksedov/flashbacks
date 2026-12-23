@@ -405,6 +405,11 @@ func (s *Server) handleGetGalleryCalendar(c *gin.Context) {
 	}
 	dateRange.TotalWithDate = int(totalImages)
 
+	// Active months/years aggregate over the same filtered set the calendar
+	// lists (date filter applied, NULL dates excluded), so the widget can
+	// jump straight to the months/years that actually contain images.
+	dateRange.ActiveMonths, dateRange.ActiveYears = s.calendarActiveMonthsYears(startDate, endDate)
+
 	var months []dto.CalendarMonthInfo
 	if monthYear != "" {
 		if t, err := time.Parse(helpers.YearMonthFormat, monthYear); err == nil {
@@ -444,6 +449,30 @@ func (s *Server) handleGetGalleryCalendar(c *gin.Context) {
 		Months:      months,
 		NextCursor:  nextCursor,
 	})
+}
+
+// calendarActiveMonthsYears returns the distinct calendar months (1-12) and
+// years that contain at least one image within the optional date filter,
+// excluding images with a NULL date_taken. The queries use strftime, which
+// works on both the SQLite test DB and Postgres.
+func (s *Server) calendarActiveMonthsYears(startDate, endDate string) (months []int, years []int) {
+	where := "date_taken IS NOT NULL"
+	var args []any
+	if startDate != "" {
+		if t, err := time.Parse(helpers.DateOnlyFormat, startDate); err == nil {
+			where += " AND date_taken >= ?"
+			args = append(args, t)
+		}
+	}
+	if endDate != "" {
+		if t, err := time.Parse(helpers.DateOnlyFormat, endDate); err == nil {
+			where += " AND date_taken <= ?"
+			args = append(args, t.Add(24*time.Hour-time.Second))
+		}
+	}
+	s.db.Raw("SELECT DISTINCT CAST(strftime('%m', date_taken) AS INTEGER) FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&months)
+	s.db.Raw("SELECT DISTINCT CAST(strftime('%Y', date_taken) AS INTEGER) FROM image_metadata WHERE "+where+" ORDER BY 1", args...).Scan(&years)
+	return months, years
 }
 
 // handleGetCalendarAllDates returns all dates that have images with their counts (lightweight, no thumbnails)

@@ -30,9 +30,10 @@ func DefaultAgentConfig() AgentConfig {
 
 // ToolCallInfo describes a tool invocation for the frontend.
 type ToolCallInfo struct {
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-	Result    string `json:"result"`
+	Name       string   `json:"name"`
+	Arguments  string   `json:"arguments"`
+	Result     string   `json:"result"`
+	ImagePaths []string `json:"imagePaths,omitempty"`
 }
 
 // AgentResponse is the result of processing a user message.
@@ -51,6 +52,10 @@ type ToolEvent struct {
 	Error      string `json:"error,omitempty"`
 	TokenCount int    `json:"tokenCount,omitempty"`
 	MaxTokens  int    `json:"maxTokens,omitempty"`
+	// ImagePaths carries structured image paths of search-like tool results
+	// (tool_result events only) so the frontend can render thumbnails
+	// without parsing the text output. Nil when the tool has no images.
+	ImagePaths []string `json:"imagePaths,omitempty"`
 
 	// DeepSeek-specific extended usage fields (populated when provider returns them)
 	PromptTokens          int `json:"promptTokens,omitempty"`
@@ -63,11 +68,20 @@ type ToolEvent struct {
 // ToolEventHandler is called during agent execution to stream events.
 type ToolEventHandler func(event ToolEvent)
 
+// ToolExecutionResult is the structured output of a tool execution.
+// ImagePaths carries the structured image paths of search-like results so
+// the frontend can render thumbnails without parsing the text output; it
+// is nil for tools that do not return images.
+type ToolExecutionResult struct {
+	Output     string
+	ImagePaths []string
+}
+
 // ToolProvider supplies tool definitions and execution to the agent.
 // Implemented by mcpserver.FlashbacksMCPServer.
 type ToolProvider interface {
 	ToolDefinitions() []llm.ToolDefinition
-	ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (string, error)
+	ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (ToolExecutionResult, error)
 	// SetCurrentImagePath binds the image the conversation refers to so
 	// search tools can exclude it from their results (e.g. the semantic
 	// search used for "find similar images" must not return the source
@@ -216,27 +230,16 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 			}, nil
 		}
 
-		// Tool use: execute each tool and continue the loop
-		// Save assistant message with tool calls
-		toolCallsJSON, _ := json.Marshal(resp.Message.ToolCalls)
-		assistantMsg := domain.ConversationMessage{
-			Role:          "assistant",
-			Content:       resp.Message.Content,
-			ToolCallsJSON: string(toolCallsJSON),
-			TokenCount:    estimateTokens(resp.Message.Content),
-		}
-		if err := a.conversationService.AddMessage(ctx, convID, assistantMsg); err != nil {
-			log.Printf("Failed to save assistant tool_call message: %v", err)
-		}
-
-		// Add assistant message with tool calls to fullMessages
-		fullMessages = append(fullMessages, resp.Message)
-
+		// Tool use: execute each tool and continue the loop.
 		// Bind the conversation's image so search tools can exclude it
 		// from their results (the source photo is never a "similar" match).
 		a.toolProvider.SetCurrentImagePath(conv.ImagePath)
 
-		// Execute each tool call
+		// Execute each tool call once; the structured image paths and
+		// result text are folded into the stored ToolCallsJSON (additive
+		// "imagePaths"/"result" fields on each call) so history replay can
+		// render thumbnails without re-parsing the tool output text.
+		executed := make([]llm.ToolCall, 0, len(resp.Message.ToolCalls))
 		for _, tc := range resp.Message.ToolCalls {
 			if eventHandler != nil {
 				eventHandler(ToolEvent{
@@ -246,25 +249,33 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				})
 			}
 
-			result, execErr := a.toolProvider.ExecuteTool(ctx, tc.Name, tc.Arguments)
+			execResult, execErr := a.toolProvider.ExecuteTool(ctx, tc.Name, tc.Arguments)
 
+			result := execResult.Output
 			if execErr != nil {
 				result = fmt.Sprintf("Error: %s", execErr.Error())
 			}
 
+			stored := tc
+			stored.Result = result
+			stored.ImagePaths = execResult.ImagePaths
+			executed = append(executed, stored)
+
 			if eventHandler != nil {
 				eventHandler(ToolEvent{
-					Type:   "tool_result",
-					Name:   tc.Name,
-					Status: "completed",
-					Result: result,
+					Type:       "tool_result",
+					Name:       tc.Name,
+					Status:     "completed",
+					Result:     result,
+					ImagePaths: execResult.ImagePaths,
 				})
 			}
 
 			allToolCalls = append(allToolCalls, ToolCallInfo{
-				Name:      tc.Name,
-				Arguments: string(tc.Arguments),
-				Result:    result,
+				Name:       tc.Name,
+				Arguments:  string(tc.Arguments),
+				Result:     result,
+				ImagePaths: execResult.ImagePaths,
 			})
 
 			// Save tool result message
@@ -284,6 +295,18 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				Content:    result,
 				ToolCallID: tc.ID,
 			})
+		}
+
+		// Save assistant message with tool calls (imagePaths folded in)
+		toolCallsJSON, _ := json.Marshal(executed)
+		assistantMsg := domain.ConversationMessage{
+			Role:          "assistant",
+			Content:       resp.Message.Content,
+			ToolCallsJSON: string(toolCallsJSON),
+			TokenCount:    estimateTokens(resp.Message.Content),
+		}
+		if err := a.conversationService.AddMessage(ctx, convID, assistantMsg); err != nil {
+			log.Printf("Failed to save assistant tool_call message: %v", err)
 		}
 	}
 

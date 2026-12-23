@@ -316,6 +316,10 @@ export interface CalendarDateRange {
   minDate: string    // "YYYY-MM-DD" or empty
   maxDate: string    // "YYYY-MM-DD" or empty
   totalWithDate: number
+  /** Calendar months (1-12) containing at least one image within the filter. */
+  activeMonths?: number[]
+  /** Years containing at least one image within the filter. */
+  activeYears?: number[]
 }
 
 export interface CalendarMonthInfo {
@@ -930,6 +934,29 @@ export interface BatchUpdateGpsResponse {
   lng: number
 }
 
+export interface BatchGpsJobRequest {
+  paths: string[]
+  lat: number
+  lng: number
+}
+
+export interface BatchGpsJobAcceptedResponse {
+  jobId: string
+  total: number
+}
+
+export interface BatchGpsJobStatusResponse {
+  status: "running" | "completed" | "cancelled"
+  total: number
+  processed: number
+  success: number
+  failed: number
+  skipped: number
+  nameLocal: string
+  nameEng: string
+  error?: string
+}
+
 // --- Chat / Agent Types ---
 
 export interface Conversation {
@@ -958,6 +985,8 @@ export interface ChatToolCallInfo {
   name: string
   arguments: string
   result: string
+  /** Structured image paths of search-like tool results; used for thumbnails. */
+  imagePaths?: string[]
 }
 
 export interface CreateConversationRequest {
@@ -977,6 +1006,8 @@ export interface SSEToolResultEvent {
   name: string
   status: string
   result: string
+  /** Structured image paths of search-like tool results. */
+  imagePaths?: string[]
 }
 
 export interface SSEMessageEvent {

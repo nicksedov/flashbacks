@@ -387,6 +387,12 @@ type CalendarDateRange struct {
 	MinDate       string `json:"minDate"` // "YYYY-MM-DD" or empty
 	MaxDate       string `json:"maxDate"` // "YYYY-MM-DD" or empty
 	TotalWithDate int    `json:"totalWithDate"`
+	// ActiveMonths lists the calendar months (1-12) that contain at least one
+	// image within the applied date filter; empty when no image has a date.
+	ActiveMonths []int `json:"activeMonths,omitempty"`
+	// ActiveYears lists the years that contain at least one image within the
+	// applied date filter; empty when no image has a date.
+	ActiveYears []int `json:"activeYears,omitempty"`
 }
 
 // CalendarMonthInfo represents which days in a month have images
@@ -866,6 +872,33 @@ type BatchUpdateGpsResponse struct {
 	Lng         float64  `json:"lng"`
 }
 
+// BatchGpsJobRequest is the JSON request for POST /api/image-metadata/gps/batch-job
+type BatchGpsJobRequest struct {
+	Paths []string `json:"paths" binding:"required"`
+	Lat   float64  `json:"lat"`
+	Lng   float64  `json:"lng"`
+}
+
+// BatchGpsJobAcceptedResponse is the JSON response for POST /api/image-metadata/gps/batch-job
+type BatchGpsJobAcceptedResponse struct {
+	JobID string `json:"jobId"`
+	Total int    `json:"total"`
+}
+
+// BatchGpsJobStatusResponse is the JSON response for GET /api/image-metadata/gps/batch-job/:id.
+// It reports aggregated counters only — no failed file list.
+type BatchGpsJobStatusResponse struct {
+	Status    string `json:"status"`
+	Total     int    `json:"total"`
+	Processed int    `json:"processed"`
+	Success   int    `json:"success"`
+	Failed    int    `json:"failed"`
+	Skipped   int    `json:"skipped"`
+	NameLocal string `json:"nameLocal"`
+	NameEng   string `json:"nameEng"`
+	Error     string `json:"error,omitempty"`
+}
+
 // EnhancementActionRequest is used for accept/reject enhancement endpoints.
 type EnhancementActionRequest struct {
 	ImagePath string `json:"imagePath" binding:"required"`
@@ -901,6 +934,13 @@ type PersonPhotosResponse struct {
 	PageSize    int               `json:"pageSize"`
 	TotalPages  int               `json:"totalPages"`
 	HasNextPage bool              `json:"hasNextPage"`
+}
+
+// PeoplePhotoCountResponse is the JSON response for GET /api/people/photo-count.
+// Count is the number of distinct photos across the requested people (photos
+// shared by several people are counted once).
+type PeoplePhotoCountResponse struct {
+	Count int `json:"count"`
 }
 
 // FaceStatusResponse is the JSON response for GET /api/faces/status.

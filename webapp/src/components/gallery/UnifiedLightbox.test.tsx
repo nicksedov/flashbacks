@@ -13,7 +13,14 @@ interface MockMessage {
   toolCalls: MockToolCall[]
 }
 
-const chatState = vi.hoisted(() => ({ messages: [] as MockMessage[] }))
+const chatState = vi.hoisted(() => ({
+  messages: [] as MockMessage[],
+  resetForImage: vi.fn(),
+  loadConversations: vi.fn(),
+  createNewConversation: vi.fn(),
+  conversation: null as { id: number; imagePath?: string; title: string; tokenCount: number; maxTokens: number } | null,
+  currentImagePath: null as string | null,
+}))
 
 const dimensions = vi.hoisted(() => ({
   value: null as { width: number; height: number } | null,
@@ -79,7 +86,7 @@ vi.mock("@/hooks/useImageMetadata", () => ({
 
 vi.mock("@/hooks/useChatAgent", () => ({
   useChatAgent: () => ({
-    conversation: null,
+    conversation: chatState.conversation,
     conversations: [],
     messages: chatState.messages,
     isStreaming: false,
@@ -87,19 +94,19 @@ vi.mock("@/hooks/useChatAgent", () => ({
     tokenCount: 0,
     maxTokens: 0,
     isTokenLimitReached: false,
-    currentImagePath: null,
+    currentImagePath: chatState.currentImagePath,
     promptTokens: 0,
     completionTokens: 0,
     promptCacheHitTokens: 0,
     promptCacheMissTokens: 0,
     reasoningTokens: 0,
-    createNewConversation: vi.fn(),
+    createNewConversation: chatState.createNewConversation,
     loadConversation: vi.fn(),
-    loadConversations: vi.fn(),
+    loadConversations: chatState.loadConversations,
     removeConversation: vi.fn(),
     sendMessage: vi.fn(),
     abortStream: vi.fn(),
-    resetForImage: vi.fn(),
+    resetForImage: chatState.resetForImage,
   }),
 }))
 
@@ -125,6 +132,11 @@ function enhancementMessage(): MockMessage {
 describe("UnifiedLightbox", () => {
   beforeEach(() => {
     chatState.messages = []
+    chatState.resetForImage.mockReset()
+    chatState.loadConversations.mockReset()
+    chatState.createNewConversation.mockReset()
+    chatState.conversation = null
+    chatState.currentImagePath = null
     dimensions.value = null
     endpoints.fetchThumbnail.mockResolvedValue({ thumbnail: "data:image/png;base64,AAA" })
     endpoints.fetchImageFaces.mockReset()
@@ -154,6 +166,42 @@ describe("UnifiedLightbox", () => {
 
     fireEvent.click(toggle)
     expect(panel.getAttribute("data-open")).toBe("false")
+  })
+
+  it("does not reset the conversation when switching away from the AI tab and back", async () => {
+    // Regression: switching to another tab (e.g. Details/EXIF) and back used to
+    // re-run the per-image conversation reset, wiping the in-progress dialog.
+    // The reset effect must be keyed on the image only, not on the mode.
+    render(<UnifiedLightbox imagePath="a.jpg" initialMode="ai" onClose={vi.fn()} />)
+
+    await waitFor(() => {
+      expect(chatState.resetForImage).toHaveBeenCalledWith("a.jpg")
+    })
+    chatState.resetForImage.mockClear()
+    chatState.loadConversations.mockClear()
+
+    // Switch to another tab, then back to AI.
+    fireEvent.click(within(screen.getByTestId("lightbox-tab-bar")).getByRole("tab", { name: "lightbox.tab.exif" }))
+    fireEvent.click(within(screen.getByTestId("lightbox-tab-bar")).getByRole("tab", { name: "lightbox.tab.ai" }))
+
+    // The conversation must survive the round trip: no reset, no reload.
+    expect(chatState.resetForImage).not.toHaveBeenCalled()
+    expect(chatState.loadConversations).not.toHaveBeenCalled()
+  })
+
+  it("resets the conversation when the image changes", async () => {
+    const { rerender } = render(<UnifiedLightbox imagePath="a.jpg" initialMode="ai" onClose={vi.fn()} />)
+
+    await waitFor(() => {
+      expect(chatState.resetForImage).toHaveBeenCalledWith("a.jpg")
+    })
+    chatState.resetForImage.mockClear()
+
+    rerender(<UnifiedLightbox imagePath="b.jpg" initialMode="ai" onClose={vi.fn()} />)
+
+    await waitFor(() => {
+      expect(chatState.resetForImage).toHaveBeenCalledWith("b.jpg")
+    })
   })
 
   it("places the People tab immediately before the Tags tab", () => {

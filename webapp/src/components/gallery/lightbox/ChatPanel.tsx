@@ -66,13 +66,30 @@ interface Suggestion {
   messageKey: TranslationKey
 }
 
+// Display names for every tool the agent can invoke. Names must mirror the
+// registrations in backend/core/internal/infrastructure/mcpserver (tools_*.go)
+// and the EXIF agent tool list; a missing entry falls back to the raw name.
 const TOOL_NAME_KEYS: Record<string, TranslationKey> = {
   describe_image: "chat.tool_describe_image",
+  recognize_text: "chat.tool_recognize_text",
+  generate_tags: "chat.tool_generate_tags",
+  ask_about_image: "chat.tool_ask_about_image",
+  enhance_image_quality: "chat.tool_enhance_image_quality",
+  resize_image: "chat.tool_resize_image",
   semantic_search: "chat.tool_semantic_search",
   search_by_date: "chat.tool_search_by_date",
   search_by_location: "chat.tool_search_by_location",
   search_by_path: "chat.tool_search_by_path",
-  get_image_metadata: "chat.tool_get_image_metadata",
+  get_cached_metadata: "chat.tool_get_cached_metadata",
+  read_exif: "chat.tool_read_exif",
+  read_gps: "chat.tool_read_gps",
+  read_all_metadata: "chat.tool_read_all_metadata",
+  write_gps: "chat.tool_write_gps",
+  write_exif_field: "chat.tool_write_exif_field",
+  strip_exif: "chat.tool_strip_exif",
+  copy_exif: "chat.tool_copy_exif",
+  compare_exif: "chat.tool_compare_exif",
+  validate_exif: "chat.tool_validate_exif",
 }
 
 function ToolCallItem({ toolCall, isStreaming }: { toolCall: ChatToolCallInfo; isStreaming: boolean }) {

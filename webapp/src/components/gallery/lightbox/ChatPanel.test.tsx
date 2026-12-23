@@ -207,6 +207,47 @@ describe("ChatPanel reloaded history rendering", () => {
     })
     expect(container.querySelector('[data-slot="chat-result-thumbnail"]')?.getAttribute("title")).toBe("exists.jpg")
   })
+
+  it("renders a localized name for every registered tool call", () => {
+    // Mirrors the tool names registered by the backend agent (core MCP
+    // tools_image/tools_search + EXIF agent). Every entry must resolve to a
+    // translation key, never the raw snake_case name.
+    const toolNames = [
+      "describe_image",
+      "recognize_text",
+      "generate_tags",
+      "ask_about_image",
+      "enhance_image_quality",
+      "resize_image",
+      "semantic_search",
+      "search_by_date",
+      "search_by_location",
+      "search_by_path",
+      "get_cached_metadata",
+      "read_exif",
+      "read_gps",
+      "read_all_metadata",
+      "write_gps",
+      "write_exif_field",
+      "strip_exif",
+      "copy_exif",
+      "compare_exif",
+      "validate_exif",
+    ]
+    const { container } = renderPanel([
+      {
+        id: 13,
+        role: "assistant",
+        content: "Done",
+        toolCalls: toolNames.map((name) => ({ name, arguments: "{}", result: "ok" })),
+        createdAt: "2024-01-01T00:00:00Z",
+      },
+    ])
+
+    for (const name of toolNames) {
+      expect(container.textContent).toContain(`chat.tool_${name}`)
+    }
+  })
 })
 
 describe("ChatPanel preview return control", () => {

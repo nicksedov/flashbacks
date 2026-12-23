@@ -953,6 +953,8 @@ export interface ChatMessage {
 }
 
 export interface ChatToolCallInfo {
+  /** Tool-call id; present in history responses merged by the server. */
+  id?: string
   name: string
   arguments: string
   result: string

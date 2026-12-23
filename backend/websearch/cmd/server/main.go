@@ -13,11 +13,22 @@ import (
 
 	"websearch/internal/application"
 	"websearch/internal/infrastructure/config"
+	"websearch/internal/infrastructure/registrybootstrap"
 	websearchmcp "websearch/mcp"
 )
 
 func main() {
 	cfg := config.Load()
+
+	bootstrap := registrybootstrap.FromEnv("websearch")
+	bootstrap.Register(context.Background(), "websearch", registrybootstrap.AdvertiseHost(),
+		registrybootstrap.PortInt(cfg.ServerPort, 5178), "", "/health", registrybootstrap.Version())
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), registrybootstrap.ShutdownTimeout)
+		defer cancel()
+		bootstrap.Deregister(ctx)
+	}()
+
 	client := application.NewSearxngClient(cfg.SearxngURL, cfg.Timeout)
 
 	mux := http.NewServeMux()

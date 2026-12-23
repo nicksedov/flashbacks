@@ -219,9 +219,15 @@ Make targets wrap the same commands: `make test-core`, `make test-exif`,
 ## 8. websearch — `backend/websearch/`
 
 - **Stack**: Go 1.26, `net/http` (no Gin, no database), MCP go-sdk. Module
-  `websearch`, no local `replace` (it consumes no `shared`/`registry` code).
+  `websearch` with `replace github.com/flashbacks/registry => ../registry`; it
+  consumes no `shared` code.
 - **Layout**: `cmd/server`, `internal/application` (SearXNG client),
-  `internal/infrastructure/config`, MCP server in `mcp/`.
+  `internal/infrastructure/config`,
+  `internal/infrastructure/registrybootstrap`, MCP server in `mcp/`.
+- **Registry**: the service registers itself in the registry
+  (`REGISTRY_URL`/`REGISTRY_TOKEN`, `SERVICE_ID`/`SERVICE_HOST`/`SERVICE_VERSION`)
+  so peers such as core discover it through service discovery instead of a
+  static URL. An empty `REGISTRY_URL` disables registration.
 - **Routes**: `GET /health`, `ANY /mcp` (Streamable HTTP). The MCP endpoint is
   rooted at `/mcp`, not under a service prefix.
 - **SearXNG**: `SEARXNG_URL` (default `http://searxng-core:8080`) is queried

@@ -277,27 +277,12 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				Result:     result,
 				ImagePaths: execResult.ImagePaths,
 			})
-
-			// Save tool result message
-			toolResultMsg := domain.ConversationMessage{
-				Role:       "tool",
-				Content:    result,
-				ToolCallID: tc.ID,
-				TokenCount: estimateTokens(result),
-			}
-			if err := a.conversationService.AddMessage(ctx, convID, toolResultMsg); err != nil {
-				log.Printf("Failed to save tool result: %v", err)
-			}
-
-			// Add tool result to fullMessages for the next LLM call
-			fullMessages = append(fullMessages, llm.ChatMessage{
-				Role:       "tool",
-				Content:    result,
-				ToolCallID: tc.ID,
-			})
 		}
 
-		// Save assistant message with tool calls (imagePaths folded in)
+		// Save the assistant message carrying the tool calls BEFORE the tool
+		// results, and put it in the in-flight history too: every "tool"
+		// message must follow the assistant message that issued its tool_call,
+		// otherwise strict providers (GigaChat) reject the request with 422.
 		toolCallsJSON, _ := json.Marshal(executed)
 		assistantMsg := domain.ConversationMessage{
 			Role:          "assistant",
@@ -307,6 +292,31 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 		}
 		if err := a.conversationService.AddMessage(ctx, convID, assistantMsg); err != nil {
 			log.Printf("Failed to save assistant tool_call message: %v", err)
+		}
+		fullMessages = append(fullMessages, llm.ChatMessage{
+			Role:      "assistant",
+			Content:   resp.Message.Content,
+			ToolCalls: resp.Message.ToolCalls,
+		})
+
+		for _, tc := range executed {
+			// Save tool result message
+			toolResultMsg := domain.ConversationMessage{
+				Role:       "tool",
+				Content:    tc.Result,
+				ToolCallID: tc.ID,
+				TokenCount: estimateTokens(tc.Result),
+			}
+			if err := a.conversationService.AddMessage(ctx, convID, toolResultMsg); err != nil {
+				log.Printf("Failed to save tool result: %v", err)
+			}
+
+			// Add tool result to fullMessages for the next LLM call
+			fullMessages = append(fullMessages, llm.ChatMessage{
+				Role:       "tool",
+				Content:    tc.Result,
+				ToolCallID: tc.ID,
+			})
 		}
 	}
 

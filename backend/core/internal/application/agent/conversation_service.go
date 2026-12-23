@@ -389,19 +389,17 @@ func findSafeSummarizeSplit(messages []domain.ConversationMessage, splitIdx int)
 // (those without a matching preceding assistant tool_call) are converted
 // to "system" role messages so they don't break the API contract.
 func SanitizeChatMessages(messages []llm.ChatMessage) []llm.ChatMessage {
-	// First pass: collect all tool_call IDs from assistant messages.
+	// IDs are collected only from assistant messages already emitted, so a
+	// "tool" message placed before its assistant tool_call (legacy rows) is
+	// still treated as an orphan.
 	toolCallIDs := make(map[string]bool)
+	cleaned := make([]llm.ChatMessage, 0, len(messages))
 	for _, m := range messages {
 		if m.Role == "assistant" {
 			for _, tc := range m.ToolCalls {
 				toolCallIDs[tc.ID] = true
 			}
 		}
-	}
-
-	// Second pass: fix orphan tool messages.
-	cleaned := make([]llm.ChatMessage, 0, len(messages))
-	for _, m := range messages {
 		if m.Role == "tool" {
 			if m.ToolCallID == "" || !toolCallIDs[m.ToolCallID] {
 				// Orphan tool message: convert to system to preserve context

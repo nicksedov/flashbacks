@@ -637,3 +637,90 @@ func TestAgent_TokenUsageEvent(t *testing.T) {
 		t.Error("expected token_usage event")
 	}
 }
+
+// TestAgent_ToolResultPrecededByAssistantToolCall guards the API contract
+// GigaChat enforces (422): every "tool" message must follow the assistant
+// message that issued its tool_call, both in the request and in stored history.
+func TestAgent_ToolResultPrecededByAssistantToolCall(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	convSvc := NewConversationService(db)
+	conv, _ := convSvc.CreateConversation(context.Background(), 1, "/test.jpg", "en")
+
+	mockLLM := &mockChatClient{
+		responses: []*llm.ChatResponse{
+			{
+				Message: llm.ChatMessage{
+					Role: "assistant",
+					ToolCalls: []llm.ToolCall{
+						{ID: "call_1", Name: "web_search", Arguments: json.RawMessage(`{"query":"airport"}`)},
+					},
+				},
+				StopReason: "tool_use",
+			},
+			{
+				Message:    llm.ChatMessage{Role: "assistant", Content: "Here is the airport."},
+				StopReason: "end_turn",
+			},
+		},
+	}
+
+	toolProvider := &mockToolProvider{
+		tools: []llm.ToolDefinition{{Name: "web_search", Description: "Search the web"}},
+		executeMap: map[string]func(json.RawMessage) (ToolExecutionResult, error){
+			"web_search": func(args json.RawMessage) (ToolExecutionResult, error) {
+				return ToolExecutionResult{Output: "airport info"}, nil
+			},
+		},
+	}
+
+	ag := NewAgent(convSvc, toolProvider, DefaultAgentConfig())
+	if _, err := ag.ProcessMessage(context.Background(), conv.ID, "Find info about this airport", mockLLM, nil, 0); err != nil {
+		t.Fatalf("ProcessMessage failed: %v", err)
+	}
+
+	if len(mockLLM.requests) != 2 {
+		t.Fatalf("expected 2 chat requests, got %d", len(mockLLM.requests))
+	}
+	msgs := SanitizeChatMessages(mockLLM.requests[1].Messages)
+	found := false
+	for i, m := range msgs {
+		if m.Role != "tool" || m.ToolCallID != "call_1" {
+			continue
+		}
+		if i == 0 || msgs[i-1].Role != "assistant" {
+			t.Fatalf("tool message at %d not preceded by assistant tool_call: %+v", i, msgs)
+		}
+		matches := false
+		for _, tc := range msgs[i-1].ToolCalls {
+			if tc.ID == "call_1" {
+				matches = true
+			}
+		}
+		if !matches {
+			t.Fatalf("preceding assistant at %d has no matching tool_call: %+v", i-1, msgs[i-1])
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("tool result message missing from the second request")
+	}
+
+	stored, err := convSvc.GetMessages(context.Background(), conv.ID)
+	if err != nil {
+		t.Fatalf("GetMessages failed: %v", err)
+	}
+	assistantIdx, toolIdx := -1, -1
+	for i, m := range stored {
+		if m.Role == "assistant" && m.ToolCallsJSON != "" && assistantIdx < 0 {
+			assistantIdx = i
+		}
+		if m.Role == "tool" && m.ToolCallID == "call_1" && toolIdx < 0 {
+			toolIdx = i
+		}
+	}
+	if assistantIdx < 0 || toolIdx < 0 || assistantIdx > toolIdx {
+		t.Fatalf("stored history order wrong (assistant tool_call idx=%d, tool result idx=%d): %+v", assistantIdx, toolIdx, stored)
+	}
+}

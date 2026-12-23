@@ -370,9 +370,12 @@ func TestMessagesToChatMessages_InvalidJSON(t *testing.T) {
 type mockChatClient struct {
 	responses []*llm.ChatResponse
 	callIndex int
+	// requests records every Chat request for assertions on message history.
+	requests []llm.ChatRequest
 }
 
 func (m *mockChatClient) Chat(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	m.requests = append(m.requests, req)
 	if m.callIndex >= len(m.responses) {
 		// Default: end turn with empty message
 		return &llm.ChatResponse{
@@ -742,6 +745,30 @@ func TestSanitizeChatMessages_MultipleToolCalls(t *testing.T) {
 		if m.Role == "system" && strings.Contains(m.Content, "[orphan") {
 			t.Errorf("unexpected orphan conversion: %+v", m)
 		}
+	}
+}
+
+// A tool message that appears BEFORE its assistant tool_call (legacy rows
+// persisted in the old order) must still be treated as an orphan.
+func TestSanitizeChatMessages_ToolResultBeforeAssistantToolCall(t *testing.T) {
+	messages := []llm.ChatMessage{
+		{Role: "user", Content: "Find info about this airport"},
+		{Role: "tool", Content: "airport info", ToolCallID: "call_1"},
+		{
+			Role:    "assistant",
+			Content: "",
+			ToolCalls: []llm.ToolCall{
+				{ID: "call_1", Name: "web_search", Arguments: json.RawMessage(`{}`)},
+			},
+		},
+	}
+
+	result := SanitizeChatMessages(messages)
+	if len(result) != 3 {
+		t.Fatalf("expected 3 messages, got %d", len(result))
+	}
+	if result[1].Role != "system" || !strings.Contains(result[1].Content, "[orphan tool result]") {
+		t.Errorf("expected out-of-order tool message converted to 'system', got %+v", result[1])
 	}
 }
 

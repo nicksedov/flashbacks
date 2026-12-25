@@ -188,10 +188,12 @@ func (s *Server) handleGetFacesStatus(c *gin.Context) {
 	}
 	status := s.faceRecognition.GetStatus()
 	c.JSON(http.StatusOK, dto.FaceStatusResponse{
-		Running:   status.Running,
-		Processed: status.Processed,
-		Total:     status.Total,
-		LastError: status.Progress.LastError,
+		Running:    status.Running,
+		Processed:  status.Processed,
+		Total:      status.Total,
+		WindowOpen: status.WindowOpen,
+		NextRunAt:  status.NextRunAt,
+		LastError:  status.Progress.LastError,
 	})
 }
 

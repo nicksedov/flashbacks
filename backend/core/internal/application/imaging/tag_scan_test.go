@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // --- IsPermanentError tests ---
@@ -253,4 +254,71 @@ func TestTagScanNextOpenSkipsUnselectedWeekday(t *testing.T) {
 	assert.Equal(t, 23, next.Day(), "next opening must skip Thursday and land on Friday 2026-10-23")
 	assert.Equal(t, 22, next.Hour())
 	assert.Equal(t, 0, next.Minute())
+}
+
+// --- Status next-run tests (tag-scan-schedule capability) ---
+
+// newStatusTestManager builds a tag scan manager pinned to schedule. When
+// running is true the manager is only marked started — its scan loop goroutine
+// never runs — so status tests control the running flag deterministically.
+func newStatusTestManager(t *testing.T, db *gorm.DB, schedule domain.Schedule, running bool) *TagScanManager {
+	t.Helper()
+	tsm := NewTagScanManager(db, nil, 0)
+	tsm.mu.Lock()
+	tsm.schedule = schedule
+	tsm.mu.Unlock()
+	if running {
+		require.True(t, tsm.TryStart())
+		t.Cleanup(tsm.Stop)
+	}
+	return tsm
+}
+
+// tag-scan-schedule.status-next-run
+func TestTagScanStatusNextRun(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	// Wednesday 2026-10-21 10:00 UTC — outside the 22:00-07:00 window.
+	outsideWindow := time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)
+	schedule := tagSchedule("1,2,3,4,5", 22, 0, 7, 0)
+	tsm := newStatusTestManager(t, db, schedule, true)
+
+	status := tsm.getStatusAt(outsideWindow)
+
+	assert.False(t, status.WindowOpen, "fixture instant must be outside the window")
+	require.NotNil(t, status.NextRunAt, "a running armed schedule must report the next opening")
+	assert.Equal(t, schedule.NextWindowOpenAt(outsideWindow), *status.NextRunAt)
+	assert.True(t, status.NextRunAt.After(outsideWindow), "next run must be in the future")
+}
+
+// tag-scan-schedule.status-next-run-omitted
+func TestTagScanStatusNextRunOmitted(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	outsideWindow := time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)
+
+	t.Run("disabled schedule", func(t *testing.T) {
+		schedule := tagSchedule("1,2,3,4,5", 22, 0, 7, 0)
+		schedule.Enabled = false
+		tsm := newStatusTestManager(t, db, schedule, true)
+
+		assert.Nil(t, tsm.getStatusAt(outsideWindow).NextRunAt,
+			"a disabled schedule must not report a next run")
+	})
+
+	t.Run("no weekday selected", func(t *testing.T) {
+		tsm := newStatusTestManager(t, db, tagSchedule("", 22, 0, 7, 0), true)
+
+		assert.Nil(t, tsm.getStatusAt(outsideWindow).NextRunAt,
+			"a schedule without weekdays must not report a next run")
+	})
+
+	t.Run("stopped loop", func(t *testing.T) {
+		tsm := newStatusTestManager(t, db, tagSchedule("1,2,3,4,5", 22, 0, 7, 0), false)
+
+		assert.Nil(t, tsm.getStatusAt(outsideWindow).NextRunAt,
+			"a stopped loop must not report a next run")
+	})
 }

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { AdminAnalysisTab } from "./AdminAnalysisTab"
 import { hasClass } from "@/test/dom"
-import type { LlmModelDTO, LlmSettingsResponse, TagScanStatusResponse } from "@/types"
+import type { FaceStatusResponse, LlmModelDTO, LlmSettingsResponse, TagScanStatusResponse } from "@/types"
 
 // Controls which locale the mocked translator resolves.
 const languageState = vi.hoisted(() => ({ language: "en" as "en" | "ru" }))
@@ -23,6 +23,9 @@ const endpoints = vi.hoisted(() => ({
   fetchTagScanStatus: vi.fn((): Promise<TagScanStatusResponse | null> => Promise.resolve(null)),
   pauseTagScan: vi.fn(),
   resumeTagScan: vi.fn(),
+  fetchFacesStatus: vi.fn((): Promise<FaceStatusResponse | null> => Promise.resolve(null)),
+  startFaces: vi.fn(() => Promise.resolve({ message: "ok" })),
+  stopFaces: vi.fn(() => Promise.resolve({ message: "ok" })),
   probeEmbeddingDimension: vi.fn(() => Promise.resolve({ dimension: 1024 })),
 }))
 
@@ -466,5 +469,188 @@ describe("AdminAnalysisTab tagging schedule", () => {
 
     const card = await taggingCard()
     expect(await within(card).findByText("Paused")).not.toBeNull()
+  })
+})
+
+describe("periodic task cards", () => {
+  // bothCardsEnabled seeds the schedule forms with both periodic jobs enabled
+  // so their status sections render.
+  function bothCardsEnabled() {
+    endpoints.fetchLlmSettings.mockResolvedValue({
+      ...settings,
+      tagScan: { ...settings.tagScan, enabled: true },
+      faceRecognition: { ...settings.faceRecognition, enabled: true },
+    })
+  }
+
+  // cardByTitle returns the card element that owns a card heading.
+  async function cardByTitle(title: string): Promise<HTMLElement> {
+    const heading = await screen.findByText(title)
+    const card = heading.closest(".rounded-lg")
+    if (!(card instanceof HTMLElement)) {
+      throw new Error(`card ${title} not found`)
+    }
+    return card
+  }
+
+  // statusBadge returns the shared status badge inside a card.
+  function statusBadge(card: HTMLElement): HTMLElement {
+    const badge = card.querySelector('[data-slot="periodic-job-status-badge"]')
+    if (!(badge instanceof HTMLElement)) {
+      throw new Error("periodic-job-status-badge not found")
+    }
+    return badge
+  }
+
+  // tagStatus builds a tagging status payload with sane defaults.
+  function tagStatus(overrides: Partial<TagScanStatusResponse> = {}): TagScanStatusResponse {
+    return {
+      running: true,
+      paused: false,
+      enabled: true,
+      schedule: "23:00 - 07:00",
+      windowOpen: true,
+      scanned: 12,
+      remaining: 40,
+      total: 52,
+      ...overrides,
+    }
+  }
+
+  // faceStatus builds a face recognition status payload with sane defaults.
+  function faceStatus(overrides: Partial<FaceStatusResponse> = {}): FaceStatusResponse {
+    return { running: true, processed: 5, total: 10, windowOpen: true, ...overrides }
+  }
+
+  // design-system.periodic-card-waiting-outside-window
+  it("renders a running job outside its window as waiting", async () => {
+    bothCardsEnabled()
+    endpoints.fetchTagScanStatus.mockResolvedValue(tagStatus({ windowOpen: false }))
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus({ windowOpen: false }))
+
+    render(<AdminAnalysisTab />)
+
+    const tagging = await cardByTitle("Automatic Image Tagging")
+    const faces = await cardByTitle("Face Recognition")
+    // The running loop outside the window reads as waiting, not running.
+    expect(statusBadge(tagging).textContent).toBe("Waiting")
+    expect(statusBadge(tagging).getAttribute("data-state")).toBe("waiting")
+    expect(statusBadge(faces).textContent).toBe("Waiting")
+    expect(statusBadge(faces).getAttribute("data-state")).toBe("waiting")
+  })
+
+  // design-system.periodic-card-stopped
+  it("renders a stopped job as stopped inside and outside its window", async () => {
+    bothCardsEnabled()
+    // Stopped inside the window (tagging card) and stopped outside it (face
+    // card): the stopped state outranks the schedule window in both cases.
+    endpoints.fetchTagScanStatus.mockResolvedValue(tagStatus({ running: false, windowOpen: true }))
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus({ running: false, windowOpen: false }))
+
+    render(<AdminAnalysisTab />)
+
+    const tagging = await cardByTitle("Automatic Image Tagging")
+    const faces = await cardByTitle("Face Recognition")
+    expect(statusBadge(tagging).textContent).toBe("Stopped")
+    expect(statusBadge(tagging).getAttribute("data-state")).toBe("stopped")
+    expect(statusBadge(faces).textContent).toBe("Stopped")
+    expect(statusBadge(faces).getAttribute("data-state")).toBe("stopped")
+  })
+
+  // design-system.periodic-card-shared-badge
+  it("renders the same status badge primitive on both cards", async () => {
+    bothCardsEnabled()
+    endpoints.fetchTagScanStatus.mockResolvedValue(tagStatus())
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus())
+
+    render(<AdminAnalysisTab />)
+
+    await cardByTitle("Face Recognition")
+    // One shared badge primitive per periodic card …
+    expect(document.querySelectorAll('[data-slot="periodic-job-status-badge"]')).toHaveLength(2)
+    // … and the hand-rolled tagging-only badge is gone.
+    expect(document.querySelectorAll('[data-slot="tag-scan-status-badge"]')).toHaveLength(0)
+  })
+
+  // design-system.periodic-card-status-row
+  it("keeps badge, counters and actions in one inset status row", async () => {
+    bothCardsEnabled()
+    endpoints.fetchTagScanStatus.mockResolvedValue(
+      tagStatus({ windowOpen: false, nextRunAt: "2026-10-22T22:00:00+03:00" })
+    )
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus())
+
+    render(<AdminAnalysisTab />)
+
+    const tagging = await cardByTitle("Automatic Image Tagging")
+    const row = tagging.querySelector('[data-slot="periodic-job-status-row"]')
+    expect(row).not.toBeNull()
+    const rowElement = row as HTMLElement
+    // Badge, counter line and lifecycle actions share the one inset row …
+    expect(within(rowElement).queryByText("Waiting")).not.toBeNull()
+    expect(within(rowElement).queryByText("12 of 52 images")).not.toBeNull()
+    expect(within(rowElement).queryByRole("button", { name: "Pause" })).not.toBeNull()
+    // … while the progress indicator and the next-run line stack below it.
+    expect(rowElement.querySelector('[data-slot="progress-indicator"]')).toBeNull()
+    expect(rowElement.querySelector('[data-slot="periodic-job-next-run"]')).toBeNull()
+    expect(tagging.querySelector('[data-slot="progress-indicator"]')).not.toBeNull()
+    expect(tagging.querySelector('[data-slot="periodic-job-next-run"]')).not.toBeNull()
+  })
+
+  // design-system.periodic-card-progress
+  it("renders the face progress through the shared progress indicator", async () => {
+    bothCardsEnabled()
+    endpoints.fetchTagScanStatus.mockResolvedValue(tagStatus())
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus({ processed: 5, total: 10 }))
+
+    render(<AdminAnalysisTab />)
+
+    const faces = await cardByTitle("Face Recognition")
+    const indicator = faces.querySelector('[data-slot="progress-indicator"]')
+    expect(indicator).not.toBeNull()
+    expect((indicator as HTMLElement).getAttribute("data-state")).toBe("determinate")
+  })
+
+  // design-system.periodic-card-next-run
+  it("shows the next run date and time from the status", async () => {
+    bothCardsEnabled()
+    const nextRunAt = "2026-10-22T22:00:00+03:00"
+    endpoints.fetchTagScanStatus.mockResolvedValue(tagStatus({ windowOpen: false, nextRunAt }))
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus())
+
+    render(<AdminAnalysisTab />)
+
+    const tagging = await cardByTitle("Automatic Image Tagging")
+    const line = tagging.querySelector('[data-slot="periodic-job-next-run"]')
+    expect(line).not.toBeNull()
+    // Assert through the same Intl call the component uses, not a literal, so
+    // the test does not depend on the ICU build.
+    const expected = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(nextRunAt))
+    expect(line!.textContent).toContain("Next run")
+    expect(line!.textContent).toContain(expected)
+  })
+
+  // design-system.periodic-card-labels-localized
+  it("shows status and next-run labels in Russian", async () => {
+    languageState.language = "ru"
+    bothCardsEnabled()
+    endpoints.fetchTagScanStatus.mockResolvedValue(
+      tagStatus({ windowOpen: false, nextRunAt: "2026-10-22T22:00:00+03:00" })
+    )
+    endpoints.fetchFacesStatus.mockResolvedValue(faceStatus({ windowOpen: false }))
+
+    render(<AdminAnalysisTab />)
+
+    const tagging = await cardByTitle("Автоматическое тегирование изображений")
+    expect(statusBadge(tagging).textContent).toBe("Ожидает")
+    const line = tagging.querySelector('[data-slot="periodic-job-next-run"]')
+    expect(line).not.toBeNull()
+    expect(line!.textContent).toContain("Следующий запуск")
   })
 })

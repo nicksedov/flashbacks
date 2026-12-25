@@ -31,7 +31,10 @@ type TagScanStatus struct {
 	Enabled    bool
 	Schedule   string
 	WindowOpen bool
-	Progress   TagScanProgress
+	// NextRunAt is the next window opening on a selected weekday while the scan
+	// loop runs; nil when tagging is disabled, selects no weekday, or is stopped.
+	NextRunAt *time.Time
+	Progress  TagScanProgress
 }
 
 // actionTags is the AI action used by the tag scan background process.
@@ -167,14 +170,24 @@ func (tsm *TagScanManager) Resume() {
 
 // GetStatus returns the current tag scan status
 func (tsm *TagScanManager) GetStatus() TagScanStatus {
+	return tsm.getStatusAt(time.Now())
+}
+
+// getStatusAt derives the status at an injected instant so tests can pin the
+// schedule window and the next opening deterministically.
+func (tsm *TagScanManager) getStatusAt(now time.Time) TagScanStatus {
 	tsm.mu.Lock()
 	running := tsm.Manager.IsRunning()
 	paused := tsm.paused
 	schedule := tsm.schedule
 	windowLabel := fmt.Sprintf("%02d:%02d - %02d:%02d", schedule.StartHour, schedule.StartMinute, schedule.EndHour, schedule.EndMinute)
 	progress := tsm.progress
-	windowOpen := schedule.IsWindowOpenAt(time.Now())
+	windowOpen := schedule.IsWindowOpenAt(now)
 	needsTotalQuery := running && progress.Total == 0
+	var nextRunAt *time.Time
+	if running {
+		nextRunAt = schedule.NextWindowOpeningAt(now)
+	}
 	tsm.mu.Unlock()
 
 	// Query DB OUTSIDE the lock to avoid blocking Stop() and other operations
@@ -195,6 +208,7 @@ func (tsm *TagScanManager) GetStatus() TagScanStatus {
 		Enabled:    schedule.Enabled,
 		Schedule:   windowLabel,
 		WindowOpen: windowOpen,
+		NextRunAt:  nextRunAt,
 		Progress:   progress,
 	}
 }

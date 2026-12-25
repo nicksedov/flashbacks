@@ -700,6 +700,14 @@ export interface FaceStatusResponse {
   running: boolean
   processed: number
   total: number
+  // windowOpen reports whether the current local time falls inside the job's
+  // schedule window; false means the running loop waits for the next opening.
+  windowOpen: boolean
+  // nextRunAt is the next window opening on a selected weekday (RFC 3339);
+  // absent when the job is stopped or its schedule selects no weekday.
+  nextRunAt?: string
+  // lastError is the last error the recognition job recorded.
+  lastError?: string
 }
 
 // ImageFaceDTO is one face detected on a single image. The box values are pixels
@@ -778,6 +786,10 @@ export interface TagScanStatusResponse {
   // windowOpen reports whether the current local time falls inside a selected
   // weekday and the configured tagging window; false means the job is waiting.
   windowOpen: boolean
+  // nextRunAt is the next window opening on a selected weekday (RFC 3339 in
+  // the schedule's timezone); absent when tagging is disabled, selects no
+  // weekday, or the scan loop is stopped.
+  nextRunAt?: string
   scanned: number
   remaining: number
   total: number

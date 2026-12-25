@@ -55,6 +55,44 @@ func TestScheduleDefaultSchedule(t *testing.T) {
 	assert.Equal(t, 7, tagSchedule.EndHour)
 }
 
+func TestScheduleNextWindowOpeningAt(t *testing.T) {
+	// Wednesday 2026-10-21 10:00 UTC; the schedule opens nightly on weekdays.
+	now := time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)
+
+	t.Run("armed schedule reports the next opening", func(t *testing.T) {
+		schedule := Schedule{
+			Kind:      string(ScheduleTagScan),
+			Enabled:   true,
+			Days:      "1,2,3,4,5",
+			StartHour: 22,
+		}
+		next := schedule.NextWindowOpeningAt(now)
+		require.NotNil(t, next)
+		assert.Equal(t, schedule.NextWindowOpenAt(now), *next)
+		assert.True(t, next.After(now), "next opening must be in the future")
+	})
+
+	t.Run("disabled schedule reports no opening", func(t *testing.T) {
+		schedule := Schedule{
+			Kind:      string(ScheduleTagScan),
+			Enabled:   false,
+			Days:      "1,2,3,4,5",
+			StartHour: 22,
+		}
+		assert.Nil(t, schedule.NextWindowOpeningAt(now))
+	})
+
+	t.Run("schedule without weekdays reports no opening", func(t *testing.T) {
+		schedule := Schedule{
+			Kind:      string(ScheduleTagScan),
+			Enabled:   true,
+			Days:      "",
+			StartHour: 22,
+		}
+		assert.Nil(t, schedule.NextWindowOpeningAt(now))
+	})
+}
+
 func TestScheduleNextRunAtInUserTimezone(t *testing.T) {
 	// Wednesday 2026-10-21 10:00 UTC; the user is UTC+2 (offset -120).
 	now := time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)

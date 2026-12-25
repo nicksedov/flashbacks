@@ -28,6 +28,7 @@ func (s *Server) handleTagScanStatus(c *gin.Context) {
 		Enabled:      status.Enabled,
 		Schedule:     status.Schedule,
 		WindowOpen:   status.WindowOpen,
+		NextRunAt:    status.NextRunAt,
 		Scanned:      status.Progress.Scanned,
 		Remaining:    status.Progress.Remaining,
 		Total:        status.Progress.Total,

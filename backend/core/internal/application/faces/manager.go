@@ -133,10 +133,16 @@ type Progress struct {
 
 // Status is the public status of the face recognition job.
 type Status struct {
-	Running   bool     `json:"running"`
-	Processed int      `json:"processed"`
-	Total     int      `json:"total"`
-	Progress  Progress `json:"progress"`
+	Running   bool `json:"running"`
+	Processed int  `json:"processed"`
+	Total     int  `json:"total"`
+	// WindowOpen reports whether the current local time falls inside the job's
+	// schedule window; false means the running loop waits for the next opening.
+	WindowOpen bool `json:"windowOpen"`
+	// NextRunAt is the next window opening on a selected weekday while the job
+	// runs; nil when the job is stopped or its schedule cannot run.
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
+	Progress  Progress   `json:"progress"`
 }
 
 // Manager runs the face recognition background job: it detects faces on
@@ -260,11 +266,43 @@ func (m *Manager) UpdateSchedule(schedule domain.Schedule) {
 
 // GetStatus returns the current recognition status.
 func (m *Manager) GetStatus() Status {
+	return m.getStatusAt(time.Now())
+}
+
+// getStatusAt derives the status at an injected instant so tests can pin the
+// schedule window and the next opening deterministically.
+func (m *Manager) getStatusAt(now time.Time) Status {
 	m.mu.Lock()
 	running := m.Manager.IsRunning()
+	schedule := m.schedule
 	progress := m.progress
+	windowOpen := schedule.IsWindowOpenAt(now)
+	var nextRunAt *time.Time
+	if running {
+		nextRunAt = schedule.NextWindowOpeningAt(now)
+	}
 	m.mu.Unlock()
-	return Status{Running: running, Processed: progress.Processed, Total: progress.Total, Progress: progress}
+
+	// While a running job has not counted the gallery yet, report the pending
+	// photo count as total — the same predicate runPass uses — so the card shows
+	// real progress while the loop waits outside its window. The query runs
+	// outside the lock, mirroring TagScanManager.GetStatus.
+	if running && progress.Total == 0 {
+		var pending int64
+		m.db.Model(&domain.ImageFile{}).
+			Where("faces_scan_version <> ?", facesScanVersion).
+			Count(&pending)
+		progress.Total = int(pending)
+	}
+
+	return Status{
+		Running:    running,
+		Processed:  progress.Processed,
+		Total:      progress.Total,
+		WindowOpen: windowOpen,
+		NextRunAt:  nextRunAt,
+		Progress:   progress,
+	}
 }
 
 // scheduleLoop runs the job within its configured window.

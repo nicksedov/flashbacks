@@ -5,9 +5,9 @@ import { Label } from "@/components/ui/label"
 import { ScheduleEditor } from "@/components/ui/schedule-editor"
 import { Loader2, Play, Square, Wand2 } from "lucide-react"
 import { useTranslation } from "@/i18n"
-import { deriveTagScanState } from "@/lib/tag-scan-status"
-import { TagScanProgress } from "./TagScanProgress"
-import { TagScanStatusBadge } from "./TagScanStatusBadge"
+import { derivePeriodicJobState } from "@/lib/periodic-job-status"
+import { PeriodicJobProgress } from "./PeriodicJobProgress"
+import { PeriodicJobStatusSection } from "./PeriodicJobStatusSection"
 import type { UseTagScanResult } from "./hooks/useTagScan"
 
 interface TagScanCardProps {
@@ -34,7 +34,13 @@ export function TagScanCard({ tagScan }: TagScanCardProps) {
     handlePauseTagScan,
     handleResumeTagScan,
   } = tagScan
-  const tagState = tagScanStatus ? deriveTagScanState(tagScanStatus) : null
+  const tagState = tagScanStatus
+    ? derivePeriodicJobState({
+        paused: tagScanStatus.paused,
+        running: tagScanStatus.running,
+        windowOpen: tagScanStatus.windowOpen,
+      })
+    : null
 
   return (
     <Card>
@@ -69,27 +75,32 @@ export function TagScanCard({ tagScan }: TagScanCardProps) {
                 </Button>
               }
             />
-            {tagScanStatus && (
+            {tagScanStatus && tagState && (
               <div className="space-y-2">
                 <Label>{t("tagScan.status")}</Label>
-                <div className="flex items-center gap-4 rounded-lg bg-muted p-3">
-                  <div className="flex items-center gap-2">
-                    <TagScanStatusBadge status={tagScanStatus} />
-                  </div>
-                  <div className="flex-1 text-sm text-muted-foreground">{tagScanStatus.scanned} {t("tagScan.of")} {tagScanStatus.total} {t("tagScan.images")}</div>
-                  <div className="flex gap-2">
-                    {tagState === "paused" ? (
+                <PeriodicJobStatusSection
+                  state={tagState}
+                  counters={`${tagScanStatus.scanned} ${t("tagScan.of")} ${tagScanStatus.total} ${t("tagScan.images")}`}
+                  actions={
+                    tagState === "paused" ? (
                       <Button variant="outline" size="sm" onClick={handleResumeTagScan} disabled={isTagScanPausing || !tagScanStatus.running}><Play className="mr-1.5 h-3.5 w-3.5" />{isTagScanPausing ? t("common.saving") : t("tagScan.resume")}</Button>
                     ) : (
                       // Pause stays visible in every non-paused state and only
                       // becomes actionable while the job is actually scanning.
                       <Button variant="outline" size="sm" onClick={handlePauseTagScan} disabled={isTagScanPausing || tagState !== "running"}><Square className="mr-1.5 h-3.5 w-3.5" />{isTagScanPausing ? t("common.saving") : t("tagScan.pause")}</Button>
-                    )}
-                  </div>
-                </div>
-                {tagScanStatus.total > 0 && <TagScanProgress status={tagScanStatus} />}
-                {tagScanStatus.currentImage && <p className="text-xs text-muted-foreground">{t("tagScan.currentImage")}: {tagScanStatus.currentImage}</p>}
-                {tagScanStatus.lastError && <p className="text-xs text-destructive">{t("tagScan.lastError")}: {tagScanStatus.lastError}</p>}
+                    )
+                  }
+                  progress={tagScanStatus.total > 0 ? (
+                    <PeriodicJobProgress
+                      processed={tagScanStatus.scanned}
+                      total={tagScanStatus.total}
+                      statsText={`${tagScanStatus.scanned} ${t("tagScan.of")} ${tagScanStatus.total} ${t("tagScan.images")}`}
+                    />
+                  ) : undefined}
+                  nextRunAt={tagScanStatus.nextRunAt}
+                  currentItem={tagScanStatus.currentImage}
+                  lastError={tagScanStatus.lastError}
+                />
               </div>
             )}
           </>

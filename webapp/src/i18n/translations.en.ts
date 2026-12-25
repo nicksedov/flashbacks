@@ -793,16 +793,19 @@ export const translationsEn = {
 
   // AI Assistant
 
+  // Periodic background jobs (shared status vocabulary)
+  "periodicJob.running": "Running",
+  "periodicJob.paused": "Paused",
+  "periodicJob.waiting": "Waiting",
+  "periodicJob.stopped": "Stopped",
+  "periodicJob.nextRun": "Next run",
+
   // Tag Scan
   "tagScan.title": "Automatic Image Tagging",
   "tagScan.description": "Automatically scan gallery images and generate AI tags in the background",
   "tagScan.enabled": "Enable automatic tagging",
   "tagScan.scheduleHint": "Automatic tagging runs on the selected days inside the configured window. Uncheck all days to disable.",
   "tagScan.status": "Status",
-  "tagScan.running": "Running",
-  "tagScan.paused": "Paused",
-  "tagScan.waiting": "Waiting",
-  "tagScan.stopped": "Stopped",
   "tagScan.currentImage": "Current Image",
   "tagScan.lastError": "Last Error",
   "tagScan.pause": "Pause",

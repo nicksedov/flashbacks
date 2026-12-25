@@ -5,6 +5,9 @@ import { Label } from "@/components/ui/label"
 import { ScheduleEditor } from "@/components/ui/schedule-editor"
 import { Loader2, Play, Square, Users } from "lucide-react"
 import { useTranslation } from "@/i18n"
+import { derivePeriodicJobState } from "@/lib/periodic-job-status"
+import { PeriodicJobProgress } from "./PeriodicJobProgress"
+import { PeriodicJobStatusSection } from "./PeriodicJobStatusSection"
 import type { UseFaceRecognitionResult } from "./hooks/useFaceRecognition"
 
 interface FaceRecognitionCardProps {
@@ -67,19 +70,29 @@ export function FaceRecognitionCard({ faces }: FaceRecognitionCardProps) {
             {faceStatus && (
               <div className="space-y-2">
                 <Label>{t("faces.status")}</Label>
-                <div className="flex items-center gap-4 rounded-lg bg-muted p-3">
-                  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${faceStatus.running ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200"}`}>
-                    {faceStatus.running ? t("tagScan.running") : t("tagScan.stopped")}
-                  </span>
-                  <div className="flex-1 text-sm text-muted-foreground">{t("faces.progress", { processed: faceStatus.processed, total: faceStatus.total })}</div>
-                  <div className="flex gap-2">
-                    {faceStatus.running ? (
+                <PeriodicJobStatusSection
+                  state={derivePeriodicJobState({
+                    running: faceStatus.running,
+                    windowOpen: faceStatus.windowOpen,
+                  })}
+                  counters={t("faces.progress", { processed: faceStatus.processed, total: faceStatus.total })}
+                  actions={
+                    faceStatus.running ? (
                       <Button variant="outline" size="sm" onClick={handleStopFaces} disabled={isFaceStarting}><Square className="mr-1.5 h-3.5 w-3.5" />{t("faces.stop")}</Button>
                     ) : (
                       <Button variant="outline" size="sm" onClick={handleStartFaces} disabled={isFaceStarting}><Play className="mr-1.5 h-3.5 w-3.5" />{t("faces.start")}</Button>
-                    )}
-                  </div>
-                </div>
+                    )
+                  }
+                  progress={faceStatus.total > 0 ? (
+                    <PeriodicJobProgress
+                      processed={faceStatus.processed}
+                      total={faceStatus.total}
+                      statsText={t("faces.progress", { processed: faceStatus.processed, total: faceStatus.total })}
+                    />
+                  ) : undefined}
+                  nextRunAt={faceStatus.nextRunAt}
+                  lastError={faceStatus.lastError}
+                />
               </div>
             )}
           </>

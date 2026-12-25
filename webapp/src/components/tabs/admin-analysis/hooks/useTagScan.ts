@@ -78,7 +78,7 @@ export function useTagScan() {
 
   const handlePauseTagScan = useCallback(async () => {
     setIsTagScanPausing(true)
-    try { await pauseTagScan(); toast.info(t("tagScan.paused")); await loadTagScanStatus() }
+    try { await pauseTagScan(); toast.info(t("periodicJob.paused")); await loadTagScanStatus() }
     catch (err) { toast.error(err instanceof Error ? err.message : t("tagScan.pauseFailed")) }
     finally { setIsTagScanPausing(false) }
   }, [loadTagScanStatus, t])

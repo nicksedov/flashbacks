@@ -1505,3 +1505,133 @@ func TestFailedPassKeepsOldFingerprint(t *testing.T) {
 		t.Errorf("stored fingerprint = %q, want fp-old kept after a failed pass", got)
 	}
 }
+
+// --- Status schedule tests (face-recognition capability) ---
+
+// statusTestInsideWindow is Wednesday 2026-10-21 23:30 UTC — inside a
+// 22:00-07:00 window on a selected weekday.
+var statusTestInsideWindow = time.Date(2026, time.October, 21, 23, 30, 0, 0, time.UTC)
+
+// statusTestOutsideWindow is Wednesday 2026-10-21 10:00 UTC — outside the
+// 22:00-07:00 window.
+var statusTestOutsideWindow = time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)
+
+// faceStatusSchedule builds the weekday-night window (22:00-07:00) schedule
+// the status tests run against.
+func faceStatusSchedule(days string) domain.Schedule {
+	return domain.Schedule{
+		Kind:      string(domain.ScheduleFaceRecognition),
+		Enabled:   true,
+		Days:      days,
+		StartHour: 22,
+		EndHour:   7,
+	}
+}
+
+// newStatusTestManager builds a manager pinned to schedule. When running is
+// true the manager is only marked started — its schedule loop goroutine never
+// runs — so status tests control the running flag deterministically.
+func newStatusTestManager(t *testing.T, db *gorm.DB, schedule domain.Schedule, running bool) *Manager {
+	t.Helper()
+	m := newTestManager(t, db)
+	m.mu.Lock()
+	m.schedule = schedule
+	m.mu.Unlock()
+	if running {
+		if !m.TryStart() {
+			t.Fatal("TryStart failed")
+		}
+		t.Cleanup(m.Stop)
+	}
+	return m
+}
+
+// face-recognition.status-window-open
+func TestFaceRecognitionStatusWindowOpen(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	m := newStatusTestManager(t, db, faceStatusSchedule("1,2,3,4,5"), true)
+
+	status := m.getStatusAt(statusTestInsideWindow)
+	if !status.WindowOpen {
+		t.Error("windowOpen = false, want true inside the window of a selected weekday")
+	}
+}
+
+// face-recognition.status-window-closed
+func TestFaceRecognitionStatusWindowClosed(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	m := newStatusTestManager(t, db, faceStatusSchedule("1,2,3,4,5"), true)
+
+	status := m.getStatusAt(statusTestOutsideWindow)
+	if status.WindowOpen {
+		t.Error("windowOpen = true, want false outside the window")
+	}
+}
+
+// face-recognition.status-next-run
+func TestFaceRecognitionStatusNextRun(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	schedule := faceStatusSchedule("1,2,3,4,5")
+	m := newStatusTestManager(t, db, schedule, true)
+
+	status := m.getStatusAt(statusTestOutsideWindow)
+	if status.NextRunAt == nil {
+		t.Fatal("nextRunAt = nil, want the next window opening while the job runs")
+	}
+	want := schedule.NextWindowOpenAt(statusTestOutsideWindow)
+	if !status.NextRunAt.Equal(want) {
+		t.Errorf("nextRunAt = %v, want %v", status.NextRunAt, want)
+	}
+	if !status.NextRunAt.After(statusTestOutsideWindow) {
+		t.Error("nextRunAt must be in the future")
+	}
+}
+
+// face-recognition.status-next-run-omitted
+func TestFaceRecognitionStatusNextRunOmitted(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	t.Run("stopped job", func(t *testing.T) {
+		m := newStatusTestManager(t, db, faceStatusSchedule("1,2,3,4,5"), false)
+		if status := m.getStatusAt(statusTestOutsideWindow); status.NextRunAt != nil {
+			t.Errorf("nextRunAt = %v, want nil for a stopped job", status.NextRunAt)
+		}
+	})
+
+	t.Run("no weekday selected", func(t *testing.T) {
+		m := newStatusTestManager(t, db, faceStatusSchedule(""), true)
+		if status := m.getStatusAt(statusTestOutsideWindow); status.NextRunAt != nil {
+			t.Errorf("nextRunAt = %v, want nil when no weekday is selected", status.NextRunAt)
+		}
+	})
+}
+
+// face-recognition.status-pending-total
+func TestFaceRecognitionStatusPendingTotal(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	seedImage(t, db, "person-a-1")
+	seedImage(t, db, "person-b")
+	seedImage(t, db, "noface")
+
+	m := newStatusTestManager(t, db, faceStatusSchedule("1,2,3,4,5"), true)
+
+	status := m.getStatusAt(statusTestOutsideWindow)
+	if status.Total != 3 {
+		t.Errorf("total = %d, want the 3 pending photos", status.Total)
+	}
+	if status.Progress.Total != 3 {
+		t.Errorf("progress.total = %d, want the 3 pending photos", status.Progress.Total)
+	}
+	if status.Processed != 0 {
+		t.Errorf("processed = %d, want 0 before the first pass", status.Processed)
+	}
+}

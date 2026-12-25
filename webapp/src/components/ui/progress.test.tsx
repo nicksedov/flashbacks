@@ -4,9 +4,9 @@ import { I18nProvider } from "@/i18n"
 import { Card, CardContent } from "@/components/ui/card"
 import { ProgressIndicator } from "./progress"
 import { ScanProgressBanner } from "@/components/ScanProgressBanner"
-import { TagScanProgress } from "@/components/tabs/admin-analysis/TagScanProgress"
+import { PeriodicJobProgress } from "@/components/tabs/admin-analysis/PeriodicJobProgress"
 import { hasClass } from "@/test/dom"
-import type { ScanStatusResponse, TagScanStatusResponse } from "@/types"
+import type { ScanStatusResponse } from "@/types"
 
 const baseScan: ScanStatusResponse = {
   scanning: true,
@@ -20,17 +20,6 @@ const baseScan: ScanStatusResponse = {
   filesUpdated: 0,
 }
 
-const baseTag: TagScanStatusResponse = {
-  running: true,
-  paused: false,
-  enabled: true,
-  schedule: "23:00 - 07:00",
-  windowOpen: true,
-  scanned: 34,
-  remaining: 5699,
-  total: 5733,
-}
-
 describe("ProgressIndicator", () => {
   it("renders the shared progress-indicator primitive for both scan displays", () => {
     render(
@@ -40,12 +29,8 @@ describe("ProgressIndicator", () => {
     )
     expect(document.querySelector('[data-slot="progress-indicator"]')).not.toBeNull()
 
-    render(
-      <I18nProvider language="en">
-        <TagScanProgress status={baseTag} />
-      </I18nProvider>
-    )
-    // Both the gallery scan banner and the tagging progress use the same primitive.
+    render(<PeriodicJobProgress processed={34} total={5733} statsText="34 of 5733 images" />)
+    // Both the gallery scan banner and the periodic-job progress use the same primitive.
     expect(document.querySelectorAll('[data-slot="progress-indicator"]').length).toBeGreaterThanOrEqual(2)
   })
 

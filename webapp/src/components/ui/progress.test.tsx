@@ -1,16 +1,12 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { I18nProvider } from "@/i18n"
 import { Card, CardContent } from "@/components/ui/card"
 import { ProgressIndicator } from "./progress"
 import { ScanProgressBanner } from "@/components/ScanProgressBanner"
-import { TagScanProgress } from "@/components/tabs/AdminAnalysisTab"
+import { TagScanProgress } from "@/components/tabs/admin-analysis/TagScanProgress"
 import { hasClass } from "@/test/dom"
 import type { ScanStatusResponse, TagScanStatusResponse } from "@/types"
-
-// AdminAnalysisTab transitively imports the API layer; stub it — TagScanProgress
-// does not call any endpoint.
-vi.mock("@/api/endpoints", () => ({}))
 
 const baseScan: ScanStatusResponse = {
   scanning: true,

@@ -3,7 +3,7 @@ import { Settings, Brain, Server } from "lucide-react"
 import { useTranslation } from "@/i18n"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AdminGeneralTab } from "./AdminGeneralTab"
-import { AdminAnalysisTab } from "./AdminAnalysisTab"
+import { AdminAnalysisTab } from "./admin-analysis/AdminAnalysisTab"
 import { AdminLlmProvidersTab } from "./AdminLlmProvidersTab"
 
 type AdminTab = "general" | "analysis" | "llmProviders"

@@ -8,7 +8,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 vi.mock("./AdminGeneralTab", () => ({ AdminGeneralTab: () => null }))
-vi.mock("./AdminAnalysisTab", () => ({ AdminAnalysisTab: () => null }))
+vi.mock("./admin-analysis/AdminAnalysisTab", () => ({ AdminAnalysisTab: () => null }))
 vi.mock("./AdminLlmProvidersTab", () => ({ AdminLlmProvidersTab: () => null }))
 
 describe("AdminSettingsTab", () => {

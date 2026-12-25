@@ -6,16 +6,16 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
-	"github.com/flashbacks/core/internal/testutil"
+	"assistant/internal/domain"
+	"assistant/internal/infrastructure/llm"
+	"assistant/internal/testutil"
 )
 
 // mockToolProvider implements ToolProvider for testing.
 type mockToolProvider struct {
 	tools      []llm.ToolDefinition
 	executeMap map[string]func(args json.RawMessage) (ToolExecutionResult, error)
-	// currentImagePath records the last image path bound by the agent.
+	// currentImagePath records the image path bound to the last tool call context.
 	currentImagePath string
 }
 
@@ -24,14 +24,11 @@ func (m *mockToolProvider) ToolDefinitions() []llm.ToolDefinition {
 }
 
 func (m *mockToolProvider) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (ToolExecutionResult, error) {
+	m.currentImagePath = ConversationImagePath(ctx)
 	if fn, ok := m.executeMap[name]; ok {
 		return fn(arguments)
 	}
 	return ToolExecutionResult{}, fmt.Errorf("unknown tool: %s", name)
-}
-
-func (m *mockToolProvider) SetCurrentImagePath(imagePath string) {
-	m.currentImagePath = imagePath
 }
 
 func TestAgent_NoToolCalls(t *testing.T) {

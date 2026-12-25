@@ -8,6 +8,7 @@
 #   docker build --target=ocr         -t flashbacks/ocr .
 #   docker build --target=registry    -t flashbacks/registry .
 #   docker build --target=websearch   -t flashbacks/websearch .
+#   docker build --target=assistant   -t flashbacks/assistant .
 #
 # Build context must be the backend/ directory (parent of this Dockerfile).
 
@@ -38,6 +39,7 @@ COPY core/go.mod core/go.sum ./core/
 COPY exif/go.mod exif/go.sum ./exif/
 COPY ocr/go.mod ocr/go.sum ./ocr/
 COPY websearch/go.mod websearch/go.sum ./websearch/
+COPY assistant/go.mod assistant/go.sum ./assistant/
 
 # ---------- Download dependencies per module ----------
 RUN cd core && go mod download
@@ -45,6 +47,7 @@ RUN cd exif && go mod download
 RUN cd ocr && go mod download
 RUN cd registry && go mod download
 RUN cd websearch && go mod download
+RUN cd assistant && go mod download
 
 # ---------- Copy all source code ----------
 COPY core/ ./core/
@@ -52,6 +55,7 @@ COPY exif/ ./exif/
 COPY ocr/ ./ocr/
 COPY registry/ ./registry/
 COPY websearch/ ./websearch/
+COPY assistant/ ./assistant/
 
 # ---------- Build all binaries ----------
 RUN cd core && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /build/bin/core ./cmd/server
@@ -59,6 +63,7 @@ RUN cd exif && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /build/bin/
 RUN cd ocr  && CGO_ENABLED=1 GOOS=linux go build -ldflags="-w -s" -o /build/bin/ocr ./cmd/server
 RUN cd registry && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /build/bin/registry ./cmd/server
 RUN cd websearch && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /build/bin/websearch ./cmd/server
+RUN cd assistant && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /build/bin/assistant ./cmd/server
 
 # ======================================================================
 # Runtime stages — each pulls only its binary from the common builder
@@ -151,6 +156,30 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -q --spider "http://localhost:${WEBSEARCH_PORT}/health" || exit 1
 
 CMD ["./websearch"]
+
+# --- assistant runtime ---
+FROM alpine:3.24 AS assistant
+
+ARG ASSISTANT_PORT=5179
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S appgroup && adduser -S appuser -G appgroup
+
+WORKDIR /app
+
+COPY --from=builder /build/bin/assistant ./assistant
+
+RUN chown -R appuser:appgroup /app
+
+USER appuser
+
+ENV ASSISTANT_PORT=${ASSISTANT_PORT}
+EXPOSE ${ASSISTANT_PORT}
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -q --spider "http://localhost:${ASSISTANT_PORT}/health" || exit 1
+
+CMD ["./assistant"]
 
 # --- registry runtime ---
 FROM alpine:3.24 AS registry

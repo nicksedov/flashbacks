@@ -38,6 +38,11 @@ runners:
     options:
       commandArgs: ["-C", "backend/core"]
     timeoutMs: 180000
+  goassistant:
+    package: "@focused-spec/runner-go"
+    options:
+      commandArgs: ["-C", "backend/assistant"]
+    timeoutMs: 180000
   goregistry:
     package: "@focused-spec/runner-go"
     options:

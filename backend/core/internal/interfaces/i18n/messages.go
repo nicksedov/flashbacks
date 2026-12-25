@@ -190,6 +190,7 @@ const (
 	MsgChatContentRequired       MessageKey = "chat.content_required"
 	MsgChatLlmNoChatSupport      MessageKey = "chat.llm_no_chat_support"
 	MsgChatConversationDeleted   MessageKey = "chat.conversation_deleted"
+	MsgChatAssistantUnavailable  MessageKey = "chat.assistant_unavailable"
 
 	// Embedding messages
 	MsgEmbeddingManagerNotAvailable MessageKey = "embedding.manager_not_available"

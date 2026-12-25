@@ -5,10 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -82,84 +80,6 @@ type ImageAnalysisOutput struct {
 	Provider         string   `json:"provider"`
 	Model            string   `json:"model"`
 	ProcessingTimeMs int      `json:"processingTimeMs"`
-}
-
-// --- Tool definitions for the agent ---
-
-func recognizeTextToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "recognize_text",
-		Description: "Extract and recognize all text from an image (OCR)",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path": map[string]any{"type": "string", "description": "Path to the image file"},
-			},
-			"required": []string{"image_path"},
-		},
-	}
-}
-
-func generateTagsToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "generate_tags",
-		Description: "Generate descriptive tags for an image",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path": map[string]any{"type": "string", "description": "Path to the image file"},
-			},
-			"required": []string{"image_path"},
-		},
-	}
-}
-
-func askAboutImageToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "ask_about_image",
-		Description: "Answer a specific question about an image",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path": map[string]any{"type": "string", "description": "Path to the image file"},
-				"question":   map[string]any{"type": "string", "description": "The question to ask about the image"},
-				"language":   map[string]any{"type": "string", "description": "Response language code (en, ru). Defaults to en"},
-			},
-			"required": []string{"image_path", "question"},
-		},
-	}
-}
-
-func enhanceImageQualityToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "enhance_image_quality",
-		Description: "Improve image quality (automatically analyzes the image first): enhance details, reduce blur, upscale resolution. Creates a backup of the original image before modification. Call directly — no pre-analysis needed.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path":  map[string]any{"type": "string", "description": "Path to the image file"},
-				"instruction": map[string]any{"type": "string", "description": "Optional specific enhancement instruction (e.g. 'increase resolution', 'reduce blur', 'improve details')"},
-			},
-			"required": []string{"image_path"},
-		},
-	}
-}
-
-func resizeImageToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "resize_image",
-		Description: "Resize an image to fit within maximum width and/or height while preserving aspect ratio. At least one of max_width or max_height must be specified. The resized image is saved as JPEG.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path":  map[string]any{"type": "string", "description": "Path to the source image file"},
-				"output_path": map[string]any{"type": "string", "description": "Where to save the resized image (defaults to image_path + '.resized')"},
-				"max_width":   map[string]any{"type": "integer", "description": "Maximum width in pixels (aspect ratio preserved)"},
-				"max_height":  map[string]any{"type": "integer", "description": "Maximum height in pixels (aspect ratio preserved)"},
-			},
-			"required": []string{"image_path"},
-		},
-	}
 }
 
 // --- Registration ---
@@ -285,82 +205,6 @@ func (s *FlashbacksMCPServer) handleResizeImage(ctx context.Context, req *mcp.Ca
 	}, ImageAnalysisOutput{}, nil
 }
 
-// --- Direct execution methods (for agent) ---
-
-func (s *FlashbacksMCPServer) executeRecognizeText(ctx context.Context, args json.RawMessage) (string, error) {
-	var input RecognizeTextInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-	result, err := s.runImageAction(input.ImagePath, "recognizeText", "", "en")
-	if err != nil {
-		return "", err
-	}
-	return result.Result, nil
-}
-
-func (s *FlashbacksMCPServer) executeGenerateTags(ctx context.Context, args json.RawMessage) (string, error) {
-	var input GenerateTagsInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-	result, err := s.runImageAction(input.ImagePath, "tags", "", "en")
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(result.Tags, ", "), nil
-}
-
-func (s *FlashbacksMCPServer) executeAskAboutImage(ctx context.Context, args json.RawMessage) (string, error) {
-	var input AskAboutImageInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-	lang := input.Language
-	if lang == "" {
-		lang = "en"
-	}
-	result, err := s.runImageAction(input.ImagePath, "askQuestion", input.Question, lang)
-	if err != nil {
-		return "", err
-	}
-	return result.Result, nil
-}
-
-func (s *FlashbacksMCPServer) executeResizeImage(ctx context.Context, args json.RawMessage) (string, error) {
-	var input ResizeImageInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-
-	outputPath := input.OutputPath
-	if outputPath == "" {
-		outputPath = input.ImagePath + ".resized"
-	}
-	if outputPath == input.ImagePath {
-		return "", fmt.Errorf("output_path must differ from image_path to avoid overwriting the source file")
-	}
-
-	if err := imgutil.ResizeImage(input.ImagePath, outputPath, input.MaxWidth, input.MaxHeight); err != nil {
-		return "", fmt.Errorf("failed to resize image: %w", err)
-	}
-
-	return fmt.Sprintf("Image resized: %s → %s (max %dx%d px, aspect ratio preserved)", input.ImagePath, outputPath, input.MaxWidth, input.MaxHeight), nil
-}
-
-func (s *FlashbacksMCPServer) executeEnhanceImageQuality(ctx context.Context, args json.RawMessage) (string, error) {
-	var input EnhanceImageQualityInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-
-	result, err := s.runImageEnhancement(input.ImagePath, input.Instruction, "en")
-	if err != nil {
-		return "", err
-	}
-	return result.Result, nil
-}
-
 // --- Shared logic ---
 
 type imageActionResult struct {
@@ -378,42 +222,6 @@ type enhancementResult struct {
 	EnhancedPath string `json:"enhancedPath,omitempty"`
 	Status       string `json:"status"` // "pending_approval" or "no_change"
 	Prompt       string `json:"prompt,omitempty"`
-}
-
-// runImageAction executes an AI action on an image identified by its path.
-// For the "tags" action, it checks the image_tags cache first and saves
-// newly generated tags back to the cache.
-// backupOriginalImage copies the original image to the exifBackupDir for safekeeping.
-func (s *FlashbacksMCPServer) backupOriginalImage(imagePath string) error {
-	var settings domain.AppSettings
-	if err := s.db.First(&settings, 1).Error; err != nil {
-		return fmt.Errorf("app settings not found: %w", err)
-	}
-	if settings.ExifBackupDir == "" {
-		return nil // no backup directory configured, skip
-	}
-
-	// Copy the original file to the backup directory
-	// Keep the same filename structure to allow restoration
-	dest := filepath.Join(settings.ExifBackupDir, filepath.Base(imagePath))
-	input, err := os.Open(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to open original image: %w", err)
-	}
-	defer input.Close()
-
-	output, err := os.Create(dest)
-	if err != nil {
-		return fmt.Errorf("failed to create backup at %s: %w", dest, err)
-	}
-	defer output.Close()
-
-	if _, err := io.Copy(output, input); err != nil {
-		return fmt.Errorf("failed to copy image to backup: %w", err)
-	}
-
-	log.Printf("enhance_image_quality: backed up original to %s", dest)
-	return nil
 }
 
 // runImageEnhancement performs AI-powered image quality enhancement.
@@ -529,6 +337,9 @@ func (s *FlashbacksMCPServer) runImageEnhancement(imagePath, instruction, langua
 	}, nil
 }
 
+// runImageAction executes an AI action on an image identified by its path.
+// For the "tags" action, it checks the image_tags cache first and saves
+// newly generated tags back to the cache.
 func (s *FlashbacksMCPServer) runImageAction(imagePath, action, question, language string) (*imageActionResult, error) {
 	if language == "" {
 		language = "en"

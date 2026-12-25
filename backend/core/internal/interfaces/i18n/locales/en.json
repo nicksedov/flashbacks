@@ -219,7 +219,8 @@
     "invalid_conversation_id": "Invalid conversation ID",
     "content_required": "Content is required",
     "llm_no_chat_support": "LLM provider does not support chat/function calling",
-    "conversation_deleted": "Conversation deleted"
+    "conversation_deleted": "Conversation deleted",
+    "assistant_unavailable": "AI assistant is temporarily unavailable. Please try again later."
   },
 
   "description_smart": "Smart search messages",

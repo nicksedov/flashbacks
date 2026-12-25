@@ -277,6 +277,16 @@ Per project rules, every change also carries its service checks: Go
 generate-types` when an OpenAPI contract changed. `openspec/config.yaml`
 `operations.apply.guidance` adds the advisory equivalents of the same rules.
 
+**golangci-lint gate (every Go module the change touches).** For each changed
+module under `backend/` or `tools/`, run `golangci-lint run ./...` from the
+module directory (install with `go install
+github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest` when missing)
+and fix every reported issue in the code; a suppression is allowed only for a
+provably wrong report and must use a targeted `//nolint:<linter>` comment
+carrying the reason. Re-run until clean — an unclean gate blocks declaring the
+implementation complete, exactly like a failing test. Report the command and
+its result in the apply summary.
+
 ### 6.2 Evidence execution gate — before declaring implementation complete
 
 **Every scenario in the change's `spec.md` MUST have its EVIDENCE executed through
@@ -330,22 +340,44 @@ deploy skills live in `.roo/` (gitignored, operator-local), so their edits never
 appear in the branch diff — record the verification command output for each one
 in the apply report.
 
+#### Registry contract — both halves are mandatory
+
+1. **Self-registration.** The new service registers itself in the service
+   registry at startup under its own `SERVICE_NAME` and keeps its lease alive
+   while it runs. Bootstrap variables: `REGISTRY_URL`, `REGISTRY_TOKEN`,
+   `SERVICE_NAME`, `SERVICE_ID`, `SERVICE_HOST` (the address peers use),
+   `SERVICE_VERSION`. Registration is self-healing (retries with backoff until
+   the facade answers, re-registers after repeated heartbeat failures); an empty
+   `REGISTRY_URL` disables registry integration without failing startup.
+2. **Discovery resolution.** Every consumer resolves the new service through
+   registry discovery (`NewResolver(<service name>, <bootstrap URL>)`) and uses
+   the bootstrap URL only when the registry cannot answer. A static peer URL
+   outside the registry is not acceptable: it breaks the moment the service runs
+   anywhere but the consumer's own host. Compose keeps the consumer behind
+   `depends_on: <new service>: condition: service_healthy` so the peer has
+   registered before the consumer resolves it, and sets the container-network
+   bootstrap fallback for both sides.
+
 | Surface | File | Update |
 |---|---|---|
 | Staging skill | `.roo/skills/deploy-staging-backend/SKILL.md` | description, images table (build target, registry image, port), deployment assets, prerequisites |
-| Staging compose | `.roo/skills/deploy-staging-backend/deploy/docker-compose.yml` | service block: image, container name, `env_file`, `x-registry-client` bootstrap, `SERVICE_ID`/`SERVICE_HOST`/`SERVICE_VERSION`, `backend` + `outbound` networks (when the service needs internet), volumes, healthcheck, registry `depends_on`; add the service to the consumer's `depends_on` |
-| Staging seed | `deploy/flashbacks-staging.seed.env`, `deploy/seed-registry.sh` | configuration/secrets the service reads from the registry, or an explicit comment that it is bootstrap-only |
+| Staging compose | `.roo/skills/deploy-staging-backend/deploy/docker-compose.yml` | service block: image, container name, `env_file`, `x-registry-client` bootstrap, `SERVICE_NAME`/`SERVICE_ID`/`SERVICE_HOST`/`SERVICE_VERSION`, `backend` + `outbound` networks (when the service needs internet), volumes, healthcheck, registry `depends_on`; add the service to the consumer's `depends_on: condition: service_healthy` and its bootstrap URL |
+| Staging seed | `.roo/skills/deploy-staging-backend/deploy/flashbacks-staging.seed.env`, `deploy/seed-registry.sh` | configuration/secrets the service reads from the registry (including the inter-service `service_token` secret when it calls an internal API), or an explicit comment that it is bootstrap-only |
 | Staging script | `.roo/skills/deploy-staging-backend/scripts/deploy-staging-backend.sh` | `VALID_SERVICES`, per-service build spec (context/dockerfile/target), `CONSUMER_SERVICES`, `wait_for_consumers`, `show_failure_context`, usage/image list |
 | Production skill | `.roo/skills/deploy-production-backend/SKILL.md` | images, versioning, change-detection and rollback sections |
-| Production compose | `.roo/skills/deploy-production-backend/deploy/docker-compose.yml` | service block plus a `${<SVC>_IMAGE_TAG:-latest}` image reference |
+| Production compose | `.roo/skills/deploy-production-backend/deploy/docker-compose.yml` | service block plus a `${<SVC>_IMAGE_TAG:-latest}` image reference, and the consumer's `depends_on` |
+| Production seed | `.roo/skills/deploy-production-backend/deploy/flashbacks-production.seed.env`, `deploy/seed-registry.sh` | the same registry keys as the staging seed |
 | Production script | `.roo/skills/deploy-production-backend/scripts/deploy-production-backend.sh` | `VALID_SERVICES`, change-detection path map, `compose_name`, per-service build spec, consumer/wait lists |
-| Image | `backend/Dockerfile` (Go) or `backend/<service>/Dockerfile` | a build target/runtime stage (Go) or a dedicated Dockerfile, with a `HEALTHCHECK` and a non-root `USER` |
+| Image | `backend/Dockerfile` | builder manifest `COPY <svc>/go.mod` + `RUN cd <svc> && go mod download` + `COPY <svc>/` + `go build`, and a runtime stage with a `HEALTHCHECK` and a non-root `USER` |
 | Local dev | `scripts/dev.sh` | `ALL_SERVICES`, `svc_dir`/`svc_port`/`svc_health_path`/`svc_public_url`, start branch, env defaults and exports |
-| Makefile | `Makefile` | `build-<svc>`, `run-<svc>`, `dev-<svc>`, `test-<svc>`, `setup-<svc>` and `.PHONY` |
-| Bootstrap | `scripts/bootstrap.sh` | the toolchain/venv target the new runtime needs |
+| Makefile | `Makefile` | `build-<svc>`, `run-<svc>`, `dev-<svc>`, `test-<svc>`, `setup-<svc>`, `.PHONY`, and membership in the aggregate `build`, `test-all` and `lint-all` targets |
+| Bootstrap | `scripts/bootstrap.sh` | the toolchain the new runtime needs (none for a pure Go service) |
 | Environment example | `.env.example` | service section and the `*_SERVICE_URL` the consumer defaults to |
-| Consumer wiring | calling service (e.g. `core`) | `*_SERVICE_URL` default, `RegistryDefaults`/`ApplyRegistry`, discovery service name, timeout and degradation path |
+| Consumer wiring | calling service (e.g. `core`) | `*_SERVICE_URL` default, `RegistryDefaults`/`ApplyRegistry`, discovery resolver on the service name, timeout and degradation path, plus an explicit unavailable response when the peer is down |
 | Docs | `docs/agent/go-services.md` | service table (path, role, port, README) and the checks table |
+| Docs | `docs/architecture.md`, `AGENTS.md`, `openspec/config.yaml` | services / inter-service / ownership tables, project tree, and the stack and services context list |
+| Contracts | `docs/api-contracts/`, `docs/mcp-contracts/` | the new service's contract, or an explicit note that its API is internal and unversioned |
+| Test runner | `.focused-spec/config.yaml` | a runner entry for the new module when its tests are bound as evidence |
 
 Every item must be verified with a runnable command and reported:
 
@@ -355,15 +387,14 @@ bash -n <deploy script>                                  # both scripts
 <deploy script> --dry-run --no-push                      # new image / release plan
 make -n build-<svc> test-<svc>                           # local targets resolve
 curl -fsS http://localhost:<port>/<health>               # service answers
+curl -fsS <registry>/registry/v1/services/<svc>          # instance is discoverable
 ```
 
 A new peer that a consumer calls must register with the registry and answer a
-health probe. Omitting the deploy entry does not fail loudly: the consumer falls
-back to its bootstrap URL (typically `http://localhost:<port>` inside its own
-container) and every call fails at runtime — the exact failure this step exists
-to prevent.
-
----
+health probe, and the consumer must resolve it through discovery. Omitting the
+deploy entry does not fail loudly: the consumer falls back to its bootstrap URL
+(`http://localhost:<port>` inside its own container) and every call fails at
+runtime — the exact failure this step exists to prevent.
 
 ---
 
@@ -607,10 +638,15 @@ A change is done only when all of the following hold:
 - [ ] New/changed EVIDENCE survived the mutation check (fails when reverted, passes when restored).
 - [ ] Validate stage (§7) run on the final diff with verdict **PASS** and no open blocking finding.
 - [ ] All tasks are `- [x]`; service tests and linters are green.
+- [ ] `golangci-lint run ./...` is clean for every Go module the change
+      touches (§6.1): all reported issues fixed, or suppressed only with a
+      reasoned `//nolint:<linter>` comment.
 - [ ] Deployment assets updated for every new or changed microservice (§6.4):
-      staging + production deploy skills, image `HEALTHCHECK`/non-root user,
-      local dev tooling, `.env.example`, consumer `*_SERVICE_URL` and
-      `docs/agent/go-services.md`.
+      staging + production deploy skills and seeds, registry self-registration
+      (`SERVICE_*` + lease) and discovery-based consumer wiring, image
+      `HEALTHCHECK`/non-root user, local dev tooling, `.env.example`, consumer
+      `*_SERVICE_URL`, `docs/agent/go-services.md`, `docs/architecture.md`,
+      `openspec/config.yaml` and `AGENTS.md`.
 - [ ] `openspec validate --specs` passes after sync.
 - [ ] Delta specs are merged into main specs before the change is archived.
 
@@ -631,7 +667,8 @@ A change is done only when all of the following hold:
 | Re-running the apply gates during validate instead of reading the diff | Duplicates §6.1/§6.2 work and masks a missing apply report, which is itself blocking. |
 | Blocking a change on a style preference with no rule or scenario behind it | Turns review into taste; such observations are advisory only. |
 | Starting sync or archive with an open blocking finding | Ships a change that never passed its own gate. |
-| Shipping a new microservice without deploy and local-dev wiring | The service cannot be deployed, the consumer falls back to a dead URL, and the failure only surfaces at runtime (§6.4, §10). |
+| Shipping a new microservice without deploy, registry or local-dev wiring | The service cannot be deployed, or a consumer falls back to a dead bootstrap URL and the failure only surfaces at runtime (§6.4, §10). |
+| Wiring a consumer with a static `*_SERVICE_URL` instead of discovery | The address breaks as soon as the peer moves; the registry exists so peers resolve each other (§6.4). |
 | Editing code during `propose`/`explore`/`update-change` | Violates the stage boundary; the prompt authorized planning only. |
 | Copying a delta spec verbatim into a main spec | Leaves delta headers in a main spec; breaks `validate --specs`. |
 | Archiving with an in-flight spec sync | The archived change is never reflected in the main specs. |
@@ -660,6 +697,7 @@ node_modules/.bin/focused-spec instructions --protocol 1 --topic runners --json
 openspec instructions apply --change "<name>" --json
 npx --no-install focused-spec validate --scope <name>
 focused-spec run --scope <name>
+cd backend/<svc> && golangci-lint run ./...   # per touched Go module (§6.1)
 
 # validate (read-only review of the diff, §7)
 git diff --stat origin/main...HEAD

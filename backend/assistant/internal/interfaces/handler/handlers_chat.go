@@ -2,17 +2,18 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 
-	"github.com/flashbacks/core/internal/application/agent"
-	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
-	"github.com/flashbacks/core/internal/interfaces/dto"
-	"github.com/flashbacks/core/internal/interfaces/i18n"
-	"github.com/flashbacks/core/internal/interfaces/middleware"
+	"assistant/internal/application/agent"
+	"assistant/internal/application/chatconfig"
+	"assistant/internal/domain"
+	"assistant/internal/infrastructure/llm"
+	"assistant/internal/interfaces/dto"
+	"assistant/internal/interfaces/i18n"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,26 +21,23 @@ import (
 // handleCreateConversation handles POST /api/chat/conversations
 func (s *Server) handleCreateConversation(c *gin.Context) {
 	var req dto.CreateConversationRequest
-	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		s.respondValidationError(c, http.StatusBadRequest, i18n.MsgChatInvalidRequest)
 		return
 	}
 
-	userID := middleware.GetUserID(c)
+	uid := userID(c)
 
 	// Clean up any previous empty conversations for this image before creating a new one
 	if req.ImagePath != "" {
-		s.conversationService.CleanupEmptyConversations(c.Request.Context(), userID, req.ImagePath)
+		s.conversationService.CleanupEmptyConversations(c.Request.Context(), uid, req.ImagePath)
 	}
 
-	conv, err := s.conversationService.CreateConversation(c.Request.Context(), userID, req.ImagePath, req.Language)
+	conv, err := s.conversationService.CreateConversation(c.Request.Context(), uid, req.ImagePath, req.Language)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	// Resolve max tokens from active provider/model
-	maxTokens := s.resolveMaxTokens(c)
 
 	c.JSON(http.StatusCreated, dto.ConversationDTO{
 		ID:         conv.ID,
@@ -47,7 +45,7 @@ func (s *Server) handleCreateConversation(c *gin.Context) {
 		Title:      conv.Title,
 		Summary:    conv.Summary,
 		TokenCount: conv.TokenCount,
-		MaxTokens:  maxTokens,
+		MaxTokens:  s.resolveMaxTokens(c),
 		Language:   conv.Language,
 		CreatedAt:  conv.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		UpdatedAt:  conv.UpdatedAt.Format("2006-01-02T15:04:05Z"),
@@ -56,15 +54,17 @@ func (s *Server) handleCreateConversation(c *gin.Context) {
 
 // handleListConversations handles GET /api/chat/conversations
 func (s *Server) handleListConversations(c *gin.Context) {
-	userID := middleware.GetUserID(c)
+	uid := userID(c)
 	imagePath := c.Query("imagePath")
 
-	var conversations []domain.Conversation
-	var err error
+	var (
+		conversations []domain.Conversation
+		err           error
+	)
 	if imagePath != "" {
-		conversations, err = s.conversationService.ListConversationsByImage(c.Request.Context(), userID, imagePath)
+		conversations, err = s.conversationService.ListConversationsByImage(c.Request.Context(), uid, imagePath)
 	} else {
-		conversations, err = s.conversationService.ListConversations(c.Request.Context(), userID)
+		conversations, err = s.conversationService.ListConversations(c.Request.Context(), uid)
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -72,7 +72,6 @@ func (s *Server) handleListConversations(c *gin.Context) {
 	}
 
 	maxTokens := s.resolveMaxTokens(c)
-
 	result := make([]dto.ConversationDTO, len(conversations))
 	for i, conv := range conversations {
 		result[i] = dto.ConversationDTO{
@@ -99,8 +98,7 @@ func (s *Server) handleDeleteConversation(c *gin.Context) {
 		return
 	}
 
-	userID := middleware.GetUserID(c)
-	if err := s.conversationService.DeleteConversation(c.Request.Context(), uint(convID), userID); err != nil {
+	if err := s.conversationService.DeleteConversation(c.Request.Context(), uint(convID), userID(c)); err != nil {
 		s.respondError(c, http.StatusInternalServerError, i18n.MsgChatConversationNotFound)
 		return
 	}
@@ -116,9 +114,7 @@ func (s *Server) handleGetMessages(c *gin.Context) {
 		return
 	}
 
-	// Verify ownership
-	userID := middleware.GetUserID(c)
-	if _, err := s.conversationService.GetConversation(c.Request.Context(), uint(convID), userID); err != nil {
+	if _, err := s.conversationService.GetConversation(c.Request.Context(), uint(convID), userID(c)); err != nil {
 		s.respondError(c, http.StatusNotFound, i18n.MsgChatConversationNotFound)
 		return
 	}
@@ -188,20 +184,31 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	}
 
 	// Verify ownership
-	userID := middleware.GetUserID(c)
-	if _, err := s.conversationService.GetConversation(c.Request.Context(), uint(convID), userID); err != nil {
+	if _, err := s.conversationService.GetConversation(c.Request.Context(), uint(convID), userID(c)); err != nil {
 		s.respondError(c, http.StatusNotFound, i18n.MsgChatConversationNotFound)
 		return
 	}
 
-	// Create LLM chat client from chat provider
-	chatClient, _, _, ok := s.llmFactory.CreateChatClient(c)
-	if !ok {
-		return // Error already written by CreateChatClient
+	// Build the chat client from the configuration core reports.
+	cfg, err := s.chatConfig.Resolve(c.Request.Context())
+	if err != nil {
+		if errors.Is(err, chatconfig.ErrNoInstrument) {
+			s.respondError(c, http.StatusNotFound, i18n.MsgChatNotConfigured)
+			return
+		}
+		s.respondError(c, http.StatusBadGateway, i18n.MsgChatNotConfigured)
+		return
+	}
+	chatClient, err := llm.NewChatClient(cfg.Provider.Name, cfg.Provider.APIURL, cfg.Provider.APIKey, cfg.Provider.Model)
+	if err != nil {
+		s.respondError(c, http.StatusInternalServerError, i18n.MsgChatLlmNoChatSupport)
+		return
 	}
 
-	// Resolve max tokens from model cache
-	maxTokens := s.resolveMaxTokens(c)
+	maxTokens := cfg.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = s.agentConfig.MaxConversationTokens
+	}
 
 	// Set SSE headers
 	c.Header("Content-Type", "text/event-stream")
@@ -213,16 +220,15 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	c.Stream(func(w io.Writer) bool {
 		eventHandler := func(event agent.ToolEvent) {
 			data, _ := json.Marshal(dto.SSEEvent{
-				Type:       event.Type,
-				Name:       event.Name,
-				Status:     event.Status,
-				Result:     event.Result,
-				Content:    event.Content,
-				Error:      event.Error,
-				TokenCount: event.TokenCount,
-				MaxTokens:  event.MaxTokens,
-				ImagePaths: event.ImagePaths,
-				// DeepSeek-specific extended usage fields
+				Type:                  event.Type,
+				Name:                  event.Name,
+				Status:                event.Status,
+				Result:                event.Result,
+				Content:               event.Content,
+				Error:                 event.Error,
+				TokenCount:            event.TokenCount,
+				MaxTokens:             event.MaxTokens,
+				ImagePaths:            event.ImagePaths,
 				PromptTokens:          event.PromptTokens,
 				CompletionTokens:      event.CompletionTokens,
 				PromptCacheHitTokens:  event.PromptCacheHitTokens,
@@ -251,28 +257,13 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	})
 }
 
-// resolveMaxTokens resolves max tokens from the active provider's model table, falling back to config default.
-// For DeepSeek providers, also checks the known model registry as a fallback.
+// resolveMaxTokens returns the chat model's token budget when core reports one,
+// falling back to the configured conversation token limit.
 func (s *Server) resolveMaxTokens(c *gin.Context) int {
-	// Get model from chat instrument settings
-	instrument, ok := s.settingsLoader.LlmInstrumentByType(domain.InstrumentChat)
-	if !ok {
-		return s.agentConfig.MaxConversationTokens
+	if s.chatConfig != nil {
+		if cfg, err := s.chatConfig.Resolve(c.Request.Context()); err == nil && cfg.MaxTokens > 0 {
+			return cfg.MaxTokens
+		}
 	}
-	provider := instrument.Provider
-
-	// Resolve from the normalized provider models table first
-	modelMax := s.conversationService.ResolveModelMaxTokens(provider.Alias, instrument.Model)
-	if modelMax > 0 {
-		return modelMax
-	}
-
-	// For DeepSeek, fall back to the known model registry
-	if provider.Name == "deepseek" {
-		// Create a temporary client just to resolve the context window
-		dsClient := llm.NewDeepSeekClient(provider.ApiUrl, provider.ApiKey, instrument.Model)
-		return dsClient.ContextWindow()
-	}
-
 	return s.agentConfig.MaxConversationTokens
 }

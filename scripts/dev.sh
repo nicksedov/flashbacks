@@ -17,7 +17,7 @@
 #   scripts/dev.sh logs    [service ...]   # tail -f logs (all by default)
 #   scripts/dev.sh run      service        # run one service in the foreground
 #
-# Services: registry core exif ocr websearch faces webapp   (default for start/stop: all)
+# Services: registry core exif ocr websearch assistant faces webapp   (default for start/stop: all)
 # Runtime state lives under .run/ (git-ignored): bin/, logs/, <svc>.pid
 
 set -Eeuo pipefail
@@ -38,7 +38,7 @@ if [[ -n "$OVERLAY_ENV_FILE" && "$OVERLAY_ENV_FILE" != /* ]]; then
   OVERLAY_ENV_FILE="$ROOT_DIR/$OVERLAY_ENV_FILE"
 fi
 
-ALL_SERVICES=(registry core exif ocr websearch faces webapp)
+ALL_SERVICES=(registry core exif ocr websearch assistant faces webapp)
 
 # ─── Colours / logging ───────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
@@ -100,6 +100,13 @@ load_env() {
   : "${EXIF_PORT:=5172}"
   : "${OCR_HOST:=0.0.0.0}"
   : "${OCR_PORT:=5174}"
+  : "${ASSISTANT_HOST:=0.0.0.0}"
+  : "${ASSISTANT_PORT:=5179}"
+  # Bootstrap peer addresses: discovery wins while the registry answers.
+  : "${ASSISTANT_SERVICE_URL:=http://localhost:5179}"
+  : "${CORE_SERVICE_URL:=http://localhost:5170}"
+  # Inter-service token for the internal API between core and the assistant.
+  : "${SERVICE_TOKEN:=dev-service-token}"
   : "${WEBSEARCH_HOST:=0.0.0.0}"
   : "${WEBSEARCH_PORT:=5178}"
   : "${SEARXNG_URL:=http://searxng-core:8080}"
@@ -138,6 +145,7 @@ load_env() {
   export EXIF_SERVICE_URL OCR_SERVICE_URL FACES_SERVICE_URL
   export EXIF_HOST EXIF_PORT OCR_HOST OCR_PORT FACES_HOST FACES_PORT
   export WEBSEARCH_HOST WEBSEARCH_PORT SEARXNG_URL SEARXNG_TIMEOUT WEBSEARCH_DEFAULT_LIMIT
+  export ASSISTANT_HOST ASSISTANT_PORT ASSISTANT_SERVICE_URL CORE_SERVICE_URL SERVICE_TOKEN
   export FACES_PROVIDERS FACES_GPU_ID FACES_GPU_IDS FACES_MAX_BATCH FACES_RECOGNITION_BATCH
   export FACES_MAX_CONCURRENCY FACES_BATCH_SIZE FACES_BATCH_CONCURRENCY FACES_ANALYZE_TIMEOUT
   export FACES_CLUSTER_MODE FACES_CLUSTER_NEIGHBOURS FACES_CLUSTER_TIMEOUT FACES_RECLUSTER_ALL
@@ -148,7 +156,7 @@ load_env() {
 # ─── Service metadata ────────────────────────────────────────────────────────
 svc_dir() {
   case "$1" in
-    core|exif|ocr|websearch) echo "backend/$1" ;;
+    core|exif|ocr|websearch|assistant) echo "backend/$1" ;;
     registry)      echo "backend/registry" ;;
     faces)         echo "backend/faces" ;;
     webapp)        echo "webapp" ;;
@@ -161,6 +169,7 @@ svc_port() {
     exif)      echo "${EXIF_PORT}" ;;
     ocr)       echo "${OCR_PORT}" ;;
     websearch) echo "${WEBSEARCH_PORT}" ;;
+    assistant) echo "${ASSISTANT_PORT}" ;;
     faces)     echo "${FACES_PORT}" ;;
     registry)  echo "${REGISTRY_HTTP_PORT}" ;;
     webapp)    echo "5180" ;;
@@ -173,6 +182,7 @@ svc_health_path() {
     exif)      echo "/exif/health" ;;
     ocr)       echo "/ocr/api/health" ;;
     websearch) echo "/health" ;;
+    assistant) echo "/health" ;;
     faces)     echo "/faces/health" ;;
     registry)  echo "/registry/v1/health" ;;
     webapp)    echo "/" ;;
@@ -186,6 +196,7 @@ svc_public_url() {
     exif)      echo "http://localhost:$(svc_port exif)/exif" ;;
     ocr)       echo "http://localhost:$(svc_port ocr)/ocr/api" ;;
     websearch) echo "http://localhost:$(svc_port websearch)/mcp" ;;
+    assistant) echo "http://localhost:$(svc_port assistant)/api" ;;
     faces)     echo "http://localhost:$(svc_port faces)/faces" ;;
     registry)  echo "http://localhost:$(svc_port registry)/registry/v1" ;;
     webapp)    echo "http://localhost:$(svc_port webapp)" ;;
@@ -212,7 +223,7 @@ build_bin() {
 
 build_service() {
   case "$1" in
-    core|exif|ocr|registry|websearch) build_bin "$1" "$(svc_dir "$1")" ;;
+    core|exif|ocr|registry|websearch|assistant) build_bin "$1" "$(svc_dir "$1")" ;;
     faces)                  info "faces is a Python service (uvicorn); run: make setup-faces" ;;
     webapp)                 info "webapp is served by the Vite dev server (no build step)" ;;
   esac
@@ -233,7 +244,7 @@ start_one() {
 
   local -a cmd
   case "$svc" in
-    core|exif|ocr|websearch)
+    core|exif|ocr|websearch|assistant)
       build_bin "$svc" "$dir"
       cmd=( env "SERVICE_NAME=$svc" "SERVICE_ID=$svc-dev" "$BIN_DIR/$svc" )
       ;;
@@ -346,7 +357,7 @@ run_foreground() {
   local svc="$1" dir
   dir="$(svc_dir "$svc")"
   case "$svc" in
-    core|exif|ocr|registry|websearch)
+    core|exif|ocr|registry|websearch|assistant)
       build_bin "$svc" "$dir"
       info "Running $svc in the foreground (Ctrl-C to stop)"
       cd "$ROOT_DIR/$dir"

@@ -63,8 +63,8 @@ type AppConfig struct {
 	// before it is re-collected (default: 24h).
 	LlmModelsCacheTTL time.Duration
 
-	// Agent configuration
-	AgentMaxConversationTokens int
+	// Assistant service configuration (bootstrap address; discovery wins)
+	AssistantServiceURL string
 
 	// EXIF service configuration
 	ExifServiceURL string
@@ -166,7 +166,7 @@ func LoadConfig() *AppConfig {
 		BackgroundSyncEnabled:       getEnv("BACKGROUND_SYNC_ENABLED", "true") == "true",
 		LlmMaxImageMegapixels:       getEnvFloat("LLM_MAX_IMAGE_MEGAPIXELS", 2.4),
 		LlmModelsCacheTTL:           getEnvDuration("LLM_MODELS_CACHE_TTL", 24*time.Hour),
-		AgentMaxConversationTokens:  getEnvInt("AGENT_MAX_CONVERSATION_TOKENS", 128000),
+		AssistantServiceURL:         getEnv("ASSISTANT_SERVICE_URL", "http://localhost:5179"),
 		ExifServiceURL:              getEnv("EXIF_SERVICE_URL", "http://localhost:5172"),
 		WebSearchServiceURL:         getEnv("WEBSEARCH_SERVICE_URL", "http://localhost:5178"),
 		FacesServiceURL:             getEnv("FACES_SERVICE_URL", "http://localhost:5173"),
@@ -210,7 +210,7 @@ func (c *AppConfig) RegistryDefaults() map[string]string {
 		"BACKGROUND_SYNC_ENABLED":         strconv.FormatBool(c.BackgroundSyncEnabled),
 		"LLM_MAX_IMAGE_MEGAPIXELS":        strconv.FormatFloat(c.LlmMaxImageMegapixels, 'f', -1, 64),
 		"LLM_MODELS_CACHE_TTL":            c.LlmModelsCacheTTL.String(),
-		"AGENT_MAX_CONVERSATION_TOKENS":   strconv.Itoa(c.AgentMaxConversationTokens),
+		"ASSISTANT_SERVICE_URL":           c.AssistantServiceURL,
 		"EXIF_SERVICE_URL":                c.ExifServiceURL,
 		"FACES_SERVICE_URL":               c.FacesServiceURL,
 		"FACES_BATCH_SIZE":                strconv.Itoa(c.FacesBatchSize),
@@ -268,6 +268,7 @@ func (c *AppConfig) ApplyRegistry(values map[string]string) {
 	applyString("OCR_SERVICE_URL", &c.OCRServiceURL)
 	applyString("BOOTSTRAP_LOGIN", &c.BootstrapLogin)
 	applyString("THUMBNAIL_CACHE_PATH", &c.ThumbnailCachePath)
+	applyString("ASSISTANT_SERVICE_URL", &c.AssistantServiceURL)
 	applyString("EXIF_SERVICE_URL", &c.ExifServiceURL)
 	applyString("FACES_SERVICE_URL", &c.FacesServiceURL)
 
@@ -288,7 +289,6 @@ func (c *AppConfig) ApplyRegistry(values map[string]string) {
 	applyDuration("SETTINGS_CACHE_TTL", &c.SettingsCacheTTL)
 	applyPositiveInt("THUMBNAIL_CACHE_MAX_SIZE", &c.ThumbnailCacheMaxSize)
 	applyPositiveInt("THUMBNAIL_CACHE_QUALITY", &c.ThumbnailCacheQuality)
-	applyPositiveInt("AGENT_MAX_CONVERSATION_TOKENS", &c.AgentMaxConversationTokens)
 	applyPositiveInt("FACES_BATCH_SIZE", &c.FacesBatchSize)
 	applyPositiveInt("FACES_BATCH_CONCURRENCY", &c.FacesBatchConcurrency)
 	applyPositiveInt("FACES_CLUSTER_NEIGHBOURS", &c.FacesClusterNeighbours)

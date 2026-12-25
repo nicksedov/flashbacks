@@ -51,12 +51,12 @@ RED    := \033[0;31m
 NC     := \033[0m
 
 .PHONY: help all doctor env setup setup-env setup-webapp setup-pytest setup-faces setup-faces-pytest deps tools tools-exiftool tools-tesseract \
-        build build-core build-exif build-ocr build-registry build-websearch build-faces \
+        build build-core build-exif build-ocr build-registry build-websearch build-assistant build-faces \
         up start down stop restart status logs \
-        run-core run-exif run-ocr run-registry run-websearch run-webapp run-faces \
-        dev-core dev-exif dev-ocr dev-registry dev-websearch dev-webapp dev-faces \
-        test test-all test-go test-core test-exif test-ocr test-registry test-websearch test-webapp test-faces test-webapp-integration test-ocr-integration test-faces-integration test-pytest \
-        lint lint-all lint-core lint-exif lint-ocr lint-registry lint-websearch lint-webapp \
+        run-core run-exif run-ocr run-registry run-websearch run-assistant run-webapp run-faces \
+        dev-core dev-exif dev-ocr dev-registry dev-websearch dev-assistant dev-webapp dev-faces \
+        test test-all test-go test-core test-exif test-ocr test-registry test-websearch test-assistant test-webapp test-faces test-webapp-integration test-ocr-integration test-faces-integration test-pytest \
+        lint lint-all lint-core lint-exif lint-ocr lint-registry lint-websearch lint-assistant lint-webapp \
         db-migrate db-shell generate-types generate-go clean clean-tools
 
 ##@ General
@@ -138,8 +138,8 @@ tools-tesseract: ## Install Tesseract OCR (libs + eng/rus) locally into .tools/ 
 
 ##@ Build
 
-build: ## Compile core, exif, ocr, websearch and registry binaries into .run/bin
-	@$(DEV) build core exif ocr websearch registry
+build: ## Compile core, exif, ocr, websearch, assistant and registry binaries into .run/bin
+	@$(DEV) build core exif ocr websearch assistant registry
 
 build-core: ## Compile the core binary
 	@$(DEV) build core
@@ -155,6 +155,9 @@ build-websearch: ## Compile the websearch MCP binary
 
 build-registry: ## Compile the registry binary
 	@$(DEV) build registry
+
+build-assistant: ## Compile the AI assistant binary
+	@$(DEV) build assistant
 
 build-faces: ## Install the faces service for local dev
 	@$(DEV) build faces
@@ -195,6 +198,9 @@ run-websearch: ## Start the websearch MCP service in the background
 run-registry: ## Start registry in the background
 	@$(DEV) start registry
 
+run-assistant: ## Start the AI assistant in the background
+	@$(DEV) start assistant
+
 run-webapp: ## Start the webapp dev server in the background
 	@$(DEV) start webapp
 
@@ -218,6 +224,9 @@ dev-websearch: ## Run the websearch MCP service in the foreground
 dev-registry: ## Run registry in the foreground
 	@$(DEV) run registry
 
+dev-assistant: ## Run the AI assistant in the foreground
+	@$(DEV) run assistant
+
 dev-webapp: ## Run the webapp dev server in the foreground
 	@$(DEV) run webapp
 
@@ -226,7 +235,7 @@ dev-faces: ## Run the faces service in the foreground (FACES_PROVIDERS/FACES_GPU
 
 ##@ Testing
 
-test: ## Run unit tests (SERVICE=<core|exif|ocr|websearch|registry|webapp|faces|ocr-integration|faces-integration>)
+test: ## Run unit tests (SERVICE=<core|exif|ocr|websearch|assistant|registry|webapp|faces|ocr-integration|faces-integration>)
 ifeq ($(SERVICE),core)
 	@$(MAKE) --no-print-directory test-core
 else ifeq ($(SERVICE),exif)
@@ -237,6 +246,8 @@ else ifeq ($(SERVICE),websearch)
 	@$(MAKE) --no-print-directory test-websearch
 else ifeq ($(SERVICE),registry)
 	@$(MAKE) --no-print-directory test-registry
+else ifeq ($(SERVICE),assistant)
+	@$(MAKE) --no-print-directory test-assistant
 else ifeq ($(SERVICE),webapp)
 	@$(MAKE) --no-print-directory test-webapp
 else ifeq ($(SERVICE),faces)
@@ -269,6 +280,10 @@ test-registry: ## Run registry Go unit tests
 	@echo "${GREEN}Testing registry…${NC}"
 	@cd backend/registry && go test ./... -count=1
 
+test-assistant: ## Run assistant Go unit tests
+	@echo "${GREEN}Testing assistant…${NC}"
+	@cd backend/assistant && go test ./... -count=1
+
 test-webapp: ## Run webapp unit tests (Vitest)
 	@echo "${GREEN}Testing webapp…${NC}"
 	@cd webapp && npm test
@@ -287,6 +302,7 @@ test-webapp-integration: ## Run webapp HTTP integration tests (tests/webapp, Vit
 
 test-go: ## Run all Go unit tests
 	@$(MAKE) --no-print-directory test-core
+	@$(MAKE) --no-print-directory test-assistant
 	@$(MAKE) --no-print-directory test-exif
 	@$(MAKE) --no-print-directory test-ocr
 	@$(MAKE) --no-print-directory test-websearch
@@ -320,7 +336,7 @@ test-all: ## Run every unit test suite
 
 ##@ Linting
 
-lint: ## Lint a service (SERVICE=<core|exif|ocr|websearch|registry|webapp>)
+lint: ## Lint a service (SERVICE=<core|exif|ocr|websearch|assistant|registry|webapp>)
 ifeq ($(SERVICE),core)
 	@$(MAKE) --no-print-directory lint-core
 else ifeq ($(SERVICE),exif)
@@ -331,6 +347,8 @@ else ifeq ($(SERVICE),websearch)
 	@$(MAKE) --no-print-directory lint-websearch
 else ifeq ($(SERVICE),registry)
 	@$(MAKE) --no-print-directory lint-registry
+else ifeq ($(SERVICE),assistant)
+	@$(MAKE) --no-print-directory lint-assistant
 else ifeq ($(SERVICE),webapp)
 	@$(MAKE) --no-print-directory lint-webapp
 else
@@ -352,11 +370,15 @@ lint-websearch: ## Vet websearch
 lint-registry: ## Vet registry
 	@cd backend/registry && go vet ./...
 
+lint-assistant: ## Vet assistant
+	@cd backend/assistant && go vet ./...
+
 lint-webapp: ## Lint + type-check webapp and its integration tests
 	@cd webapp && npm run lint && npx tsc -b && npx tsc -p ../tests/webapp
 
 lint-all: ## Lint every service
 	@$(MAKE) --no-print-directory lint-core
+	@$(MAKE) --no-print-directory lint-assistant
 	@$(MAKE) --no-print-directory lint-exif
 	@$(MAKE) --no-print-directory lint-ocr
 	@$(MAKE) --no-print-directory lint-websearch

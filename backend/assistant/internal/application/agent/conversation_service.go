@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 
-	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
+	"assistant/internal/domain"
+	"assistant/internal/infrastructure/llm"
 
 	"gorm.io/gorm"
 )
@@ -239,26 +239,6 @@ func (s *ConversationService) SummarizeOlderMessages(ctx context.Context, convID
 	})
 }
 
-// ResolveModelMaxTokens looks up the model's context window from the normalized
-// llm_provider_models table for the provider with the given alias. It matches by
-// either the API model id or the display name. Returns 0 if not found.
-func (s *ConversationService) ResolveModelMaxTokens(providerAlias, modelName string) int {
-	var provider domain.LlmProvider
-	if err := s.db.Where("alias = ?", providerAlias).First(&provider).Error; err != nil {
-		return 0
-	}
-
-	var model domain.LlmProviderModel
-	if err := s.db.
-		Where("llm_provider_id = ?", provider.ID).
-		Where("model_id = ? OR model_name = ?", modelName, modelName).
-		First(&model).Error; err != nil {
-		return 0
-	}
-
-	return model.ContextLength
-}
-
 // GenerateDisplaySummary generates an LLM summary for conversation history.
 // Falls back to first user message if fewer than 2 messages.
 func (s *ConversationService) GenerateDisplaySummary(ctx context.Context, convID uint, chatClient llm.ChatClient) {
@@ -299,7 +279,7 @@ func (s *ConversationService) GenerateDisplaySummary(ctx context.Context, convID
 		},
 	})
 	if err != nil {
-		log.Printf("Failed to generate summary for conversation %d: %v", convID, err)
+		slog.Warn("failed to generate summary for conversation", "conversation", convID, "error", err)
 		// Fallback to first user message
 		for _, m := range messages {
 			if m.Role == "user" {

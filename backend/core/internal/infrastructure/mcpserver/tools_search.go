@@ -7,10 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flashbacks/core/internal/application/agent"
 	"github.com/flashbacks/core/internal/application/imaging"
 	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -86,86 +84,6 @@ type ImageMetadataOutput struct {
 	LensModel    string  `json:"lensModel,omitempty"`
 	Width        int     `json:"width,omitempty"`
 	Height       int     `json:"height,omitempty"`
-}
-
-// --- Tool definitions for the agent ---
-
-func searchByDateToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "search_by_date",
-		Description: "Find images taken within a date range (uses EXIF date taken)",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"start_date": map[string]any{"type": "string", "description": "Start date in YYYY-MM-DD format"},
-				"end_date":   map[string]any{"type": "string", "description": "End date in YYYY-MM-DD format"},
-				"limit":      map[string]any{"type": "integer", "description": "Maximum number of results (default 20)"},
-			},
-			"required": []string{"start_date", "end_date"},
-		},
-	}
-}
-
-func searchByLocationToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "search_by_location",
-		Description: "Find images taken at specific geographic coordinates (GPS bounding box)",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"min_lat": map[string]any{"type": "number", "description": "Minimum latitude of bounding box"},
-				"max_lat": map[string]any{"type": "number", "description": "Maximum latitude of bounding box"},
-				"min_lng": map[string]any{"type": "number", "description": "Minimum longitude of bounding box"},
-				"max_lng": map[string]any{"type": "number", "description": "Maximum longitude of bounding box"},
-				"limit":   map[string]any{"type": "integer", "description": "Maximum number of results (default 20)"},
-			},
-			"required": []string{"min_lat", "max_lat", "min_lng", "max_lng"},
-		},
-	}
-}
-
-func searchByPathToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "search_by_path",
-		Description: "Find images by filename or path pattern (case-insensitive)",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"query": map[string]any{"type": "string", "description": "Search query for filename/path"},
-				"limit": map[string]any{"type": "integer", "description": "Maximum number of results (default 20)"},
-			},
-			"required": []string{"query"},
-		},
-	}
-}
-
-func getCachedMetadataToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "get_cached_metadata",
-		Description: "Get cached EXIF metadata from the database for a specific image (fast, may be stale). For live file-level EXIF use read_exif_fields or dump_exif_raw.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"image_path": map[string]any{"type": "string", "description": "Path to the image file"},
-			},
-			"required": []string{"image_path"},
-		},
-	}
-}
-
-func semanticSearchToolDef() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Name:        "semantic_search",
-		Description: "Find images by natural language description using semantic similarity of AI-generated tags",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"query": map[string]any{"type": "string", "description": "Natural language description of what you're looking for"},
-				"limit": map[string]any{"type": "integer", "description": "Maximum number of results (default 20)"},
-			},
-			"required": []string{"query"},
-		},
-	}
 }
 
 // --- Registration ---
@@ -244,7 +162,7 @@ func (s *FlashbacksMCPServer) handleGetCachedMetadata(ctx context.Context, req *
 }
 
 func (s *FlashbacksMCPServer) handleSemanticSearch(ctx context.Context, req *mcp.CallToolRequest, input SemanticSearchInput) (*mcp.CallToolResult, SemanticSearchOutput, error) {
-	output, err := s.querySemanticSearch(input.Query, clampLimit(input.Limit))
+	output, err := s.querySemanticSearch(input.Query, clampLimit(input.Limit), conversationImagePath(req))
 	if err != nil {
 		return nil, SemanticSearchOutput{}, err
 	}
@@ -254,113 +172,57 @@ func (s *FlashbacksMCPServer) handleSemanticSearch(ctx context.Context, req *mcp
 	}, output, nil
 }
 
-// --- Direct execution methods (for agent) ---
+// --- Helpers ---
 
-func (s *FlashbacksMCPServer) executeSearchByDate(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
-	var input SearchByDateInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
+func clampLimit(limit int) int {
+	if limit <= 0 {
+		return 20
 	}
-	output, err := s.queryByDate(input.StartDate, input.EndDate, clampLimit(input.Limit))
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
+	if limit > 200 {
+		return 200
 	}
-	text, err := formatSearchResultsJSON(output)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
+	return limit
 }
 
-func (s *FlashbacksMCPServer) executeSearchByLocation(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
-	var input SearchByLocationInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
+func toImageSearchOutput(files []domain.ImageFile, total int) ImageSearchOutput {
+	images := make([]ImageSearchResult, len(files))
+	for i, f := range files {
+		images[i] = ImageSearchResult{
+			ID:       f.ID,
+			Path:     f.Path,
+			FileName: fileNameFromPath(f.Path),
+			ModTime:  f.ModTime.Format("2006-01-02 15:04:05"),
+		}
 	}
-	output, err := s.queryByLocation(input.MinLat, input.MaxLat, input.MinLng, input.MaxLng, clampLimit(input.Limit))
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	text, err := formatSearchResultsJSON(output)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
+	return ImageSearchOutput{Images: images, Total: total}
 }
 
-func (s *FlashbacksMCPServer) executeSearchByPath(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
-	var input SearchByPathInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
+func fileNameFromPath(path string) string {
+	parts := strings.Split(path, "/")
+	if len(parts) > 0 {
+		return parts[len(parts)-1]
 	}
-	output, err := s.queryByPath(input.Query, clampLimit(input.Limit))
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
+	parts = strings.Split(path, "\\")
+	if len(parts) > 0 {
+		return parts[len(parts)-1]
 	}
-	text, err := formatSearchResultsJSON(output)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	return agent.ToolExecutionResult{Output: text, ImagePaths: imageSearchPaths(output)}, nil
+	return path
 }
 
-func (s *FlashbacksMCPServer) executeGetCachedMetadata(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
-	var input GetCachedMetadataInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
-	}
-	output, err := s.queryImageMetadata(input.ImagePath)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	text, err := formatMetadataJSON(output)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	return agent.ToolExecutionResult{Output: text}, nil
-}
-
-func (s *FlashbacksMCPServer) executeSemanticSearch(ctx context.Context, args json.RawMessage) (agent.ToolExecutionResult, error) {
-	var input SemanticSearchInput
-	if err := json.Unmarshal(args, &input); err != nil {
-		return agent.ToolExecutionResult{}, fmt.Errorf("invalid arguments: %w", err)
-	}
-	output, err := s.querySemanticSearch(input.Query, clampLimit(input.Limit))
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	data, err := json.Marshal(output)
-	if err != nil {
-		return agent.ToolExecutionResult{}, err
-	}
-	return agent.ToolExecutionResult{Output: string(data), ImagePaths: semanticSearchPaths(output)}, nil
-}
-
-// imageSearchPaths extracts the structured image paths from a search output.
-// Returns nil for empty results so the caller can distinguish "no images"
-// from a non-nil empty slice.
-func imageSearchPaths(output ImageSearchOutput) []string {
+func formatSearchResults(output ImageSearchOutput) string {
 	if len(output.Images) == 0 {
-		return nil
+		return "No images found."
 	}
-	paths := make([]string, 0, len(output.Images))
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Found %d images (showing %d):\n", output.Total, len(output.Images))
 	for _, img := range output.Images {
-		paths = append(paths, img.Path)
+		fmt.Fprintf(&sb, "- [%d] %s", img.ID, img.Path)
+		if img.ModTime != "" {
+			fmt.Fprintf(&sb, " (modified: %s)", img.ModTime)
+		}
+		sb.WriteString("\n")
 	}
-	return paths
-}
-
-// semanticSearchPaths extracts the structured image paths from a semantic
-// search output. Returns nil for empty results.
-func semanticSearchPaths(output SemanticSearchOutput) []string {
-	if len(output.Images) == 0 {
-		return nil
-	}
-	paths := make([]string, 0, len(output.Images))
-	for _, img := range output.Images {
-		paths = append(paths, img.Path)
-	}
-	return paths
+	return sb.String()
 }
 
 // --- Query implementations ---
@@ -479,67 +341,6 @@ func (s *FlashbacksMCPServer) queryImageMetadata(imagePath string) (ImageMetadat
 	return output, nil
 }
 
-// --- Helpers ---
-
-func clampLimit(limit int) int {
-	if limit <= 0 {
-		return 20
-	}
-	if limit > 200 {
-		return 200
-	}
-	return limit
-}
-
-func toImageSearchOutput(files []domain.ImageFile, total int) ImageSearchOutput {
-	images := make([]ImageSearchResult, len(files))
-	for i, f := range files {
-		images[i] = ImageSearchResult{
-			ID:       f.ID,
-			Path:     f.Path,
-			FileName: fileNameFromPath(f.Path),
-			ModTime:  f.ModTime.Format("2006-01-02 15:04:05"),
-		}
-	}
-	return ImageSearchOutput{Images: images, Total: total}
-}
-
-func fileNameFromPath(path string) string {
-	parts := strings.Split(path, "/")
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	parts = strings.Split(path, "\\")
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	return path
-}
-
-func formatSearchResults(output ImageSearchOutput) string {
-	if len(output.Images) == 0 {
-		return "No images found."
-	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "Found %d images (showing %d):\n", output.Total, len(output.Images))
-	for _, img := range output.Images {
-		fmt.Fprintf(&sb, "- [%d] %s", img.ID, img.Path)
-		if img.ModTime != "" {
-			fmt.Fprintf(&sb, " (modified: %s)", img.ModTime)
-		}
-		sb.WriteString("\n")
-	}
-	return sb.String()
-}
-
-func formatSearchResultsJSON(output ImageSearchOutput) (string, error) {
-	data, err := json.Marshal(output)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
 func formatMetadataResult(output ImageMetadataOutput) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Image: %s\n", output.Path)
@@ -576,14 +377,18 @@ func formatMetadataJSON(output ImageMetadataOutput) (string, error) {
 	return string(data), nil
 }
 
+// semanticSearchFunc performs the vector search behind semantic_search. It is a
+// package variable so the per-request image exclusion can be tested without a
+// pgvector database.
+var semanticSearchFunc = imaging.SearchByEmbedding
+
 // querySemanticSearch performs semantic search using vector similarity.
-// The conversation's current image (when bound) is excluded from the results:
-// the source photo is never a valid "similar" match. The query over-fetches
-// one extra row so the exclusion does not shrink the result count below the
-// requested limit.
-func (s *FlashbacksMCPServer) querySemanticSearch(query string, limit int) (SemanticSearchOutput, error) {
-	excludePath := s.getCurrentImagePath()
-	result, err := imaging.SearchByEmbedding(s.db, query, limit+1)
+// The conversation's current image (passed per request) is excluded from the
+// results: the source photo is never a valid "similar" match. The query
+// over-fetches one extra row so the exclusion does not shrink the result count
+// below the requested limit.
+func (s *FlashbacksMCPServer) querySemanticSearch(query string, limit int, excludePath string) (SemanticSearchOutput, error) {
+	result, err := semanticSearchFunc(s.db, query, limit+1)
 	if err != nil {
 		return SemanticSearchOutput{}, err
 	}

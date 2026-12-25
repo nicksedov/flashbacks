@@ -3,118 +3,156 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"sync"
 	"testing"
 
+	"github.com/flashbacks/core/internal/application/imaging"
 	"github.com/flashbacks/core/internal/testutil"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gorm.io/gorm"
 )
 
-// TestExecuteSearchByDate_ExtractsImagePaths verifies the date search returns
-// structured image paths alongside the text output.
-func TestExecuteSearchByDate_ExtractsImagePaths(t *testing.T) {
+// TestQueryByDate_EmptyResult verifies the date search reports no images for an
+// empty gallery instead of failing.
+func TestQueryByDate_EmptyResult(t *testing.T) {
 	db, cleanup := testutil.NewTestDB(t)
 	defer cleanup()
 
 	s := &FlashbacksMCPServer{db: db}
-
-	result, err := s.executeSearchByDate(context.Background(), json.RawMessage(`{"start_date":"2024-01-01","end_date":"2024-12-31"}`))
+	output, err := s.queryByDate("2024-01-01", "2024-12-31", clampLimit(20))
 	if err != nil {
-		t.Fatalf("executeSearchByDate failed: %v", err)
+		t.Fatalf("queryByDate failed: %v", err)
 	}
-	if result.ImagePaths != nil {
-		t.Errorf("expected nil ImagePaths for empty result, got %v", result.ImagePaths)
-	}
-	if result.Output == "" {
-		t.Error("expected non-empty output")
+	if len(output.Images) != 0 || output.Total != 0 {
+		t.Errorf("expected an empty result, got %+v", output)
 	}
 }
 
-// TestExecuteSearchByPath_InvalidQuery verifies the path search surfaces a
-// structured error for an invalid (empty) query. Note: queryByPath uses
-// ILIKE which is Postgres-only; on the SQLite test DB the operator does not
-// exist, so matching rows is not exercised here.
-func TestExecuteSearchByPath_InvalidQuery(t *testing.T) {
+// TestQueryByPath_InvalidQuery verifies the path search surfaces a structured
+// error for an invalid (empty) query. Note: queryByPath uses ILIKE which is
+// Postgres-only; on the SQLite test DB the operator does not exist, so matching
+// rows are not exercised here.
+func TestQueryByPath_InvalidQuery(t *testing.T) {
 	db, cleanup := testutil.NewTestDB(t)
 	defer cleanup()
 
 	s := &FlashbacksMCPServer{db: db}
-
-	result, err := s.executeSearchByPath(context.Background(), json.RawMessage(`{"query":""}`))
-	if err == nil {
+	if _, err := s.queryByPath("", clampLimit(20)); err == nil {
 		t.Fatal("expected error for empty query, got nil")
 	}
-	if result.ImagePaths != nil {
-		t.Errorf("expected nil ImagePaths on error, got %v", result.ImagePaths)
-	}
 }
 
-// TestExecuteGetCachedMetadata_NoImagePaths verifies non-search tools return
-// nil ImagePaths.
-func TestExecuteGetCachedMetadata_NoImagePaths(t *testing.T) {
+// TestQueryImageMetadata_ReturnsRow verifies the cached-metadata tool reads the
+// image file row for the requested path.
+func TestQueryImageMetadata_ReturnsRow(t *testing.T) {
 	db, cleanup := testutil.NewTestDB(t)
 	defer cleanup()
 
-	s := &FlashbacksMCPServer{db: db}
-
-	// Seed an image file
 	testutil.SeedImageFile(t, db, "/gallery/meta.jpg", "hash456", 2048)
 
-	result, err := s.executeGetCachedMetadata(context.Background(), json.RawMessage(`{"image_path":"/gallery/meta.jpg"}`))
+	s := &FlashbacksMCPServer{db: db}
+	output, err := s.queryImageMetadata("/gallery/meta.jpg")
 	if err != nil {
-		t.Fatalf("executeGetCachedMetadata failed: %v", err)
+		t.Fatalf("queryImageMetadata failed: %v", err)
 	}
-	if result.ImagePaths != nil {
-		t.Errorf("expected nil ImagePaths for non-search tool, got %v", result.ImagePaths)
-	}
-	if result.Output == "" {
-		t.Error("expected non-empty output")
+	if output.Path != "/gallery/meta.jpg" {
+		t.Errorf("unexpected metadata path %q", output.Path)
 	}
 }
 
-// TestImageSearchPaths_Extraction verifies the helper extracts paths correctly.
-func TestImageSearchPaths_Extraction(t *testing.T) {
-	output := ImageSearchOutput{
-		Images: []ImageSearchResult{
-			{ID: 1, Path: "/a.jpg"},
-			{ID: 2, Path: "/b.jpg"},
-		},
-		Total: 2,
+// TestConversationImagePathReadsRequestHeader verifies the conversation image
+// path is taken from the MCP request, never from shared server state.
+func TestConversationImagePathReadsRequestHeader(t *testing.T) {
+	req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{Header: http.Header{
+		ConversationImageHeader: {"/photos/source.jpg"},
+	}}}
+	if got := conversationImagePath(req); got != "/photos/source.jpg" {
+		t.Errorf("conversationImagePath = %q, want /photos/source.jpg", got)
 	}
-
-	paths := imageSearchPaths(output)
-	if len(paths) != 2 {
-		t.Fatalf("expected 2 paths, got %d", len(paths))
-	}
-	if paths[0] != "/a.jpg" || paths[1] != "/b.jpg" {
-		t.Errorf("unexpected paths: %v", paths)
+	if got := conversationImagePath(&mcp.CallToolRequest{}); got != "" {
+		t.Errorf("expected empty path without request headers, got %q", got)
 	}
 }
 
-// TestSemanticSearchPaths_Extraction verifies the helper extracts paths correctly.
-func TestSemanticSearchPaths_Extraction(t *testing.T) {
+// TestConcurrentToolCallsUseOwnImagePath guards the per-request conversation
+// image binding: two concurrent semantic searches bound to different images must
+// each exclude their own image and never the other conversation's.
+func TestConcurrentToolCallsUseOwnImagePath(t *testing.T) {
+	db, cleanup := testutil.NewTestDB(t)
+	defer cleanup()
+
+	original := semanticSearchFunc
+	defer func() { semanticSearchFunc = original }()
+	semanticSearchFunc = func(_ *gorm.DB, _ string, _ int) (imaging.SmartSearchResponse, error) {
+		return imaging.SmartSearchResponse{Images: []imaging.SmartSearchResult{
+			{ImageFileID: 1, Path: "/photos/one.jpg", Similarity: 0.9},
+			{ImageFileID: 2, Path: "/photos/two.jpg", Similarity: 0.8},
+			{ImageFileID: 3, Path: "/photos/three.jpg", Similarity: 0.7},
+		}}, nil
+	}
+
+	s := &FlashbacksMCPServer{db: db}
+
+	type result struct {
+		exclude string
+		paths   []string
+		err     error
+	}
+	results := make(chan result, 2)
+	var wg sync.WaitGroup
+	for _, exclude := range []string{"/photos/one.jpg", "/photos/two.jpg"} {
+		wg.Add(1)
+		go func(exclude string) {
+			defer wg.Done()
+			req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{Header: http.Header{
+				ConversationImageHeader: {exclude},
+			}}}
+			_, output, err := s.handleSemanticSearch(context.Background(), req, SemanticSearchInput{Query: "cats", Limit: 10})
+			var paths []string
+			for _, img := range output.Images {
+				paths = append(paths, img.Path)
+			}
+			results <- result{exclude: exclude, paths: paths, err: err}
+		}(exclude)
+	}
+	wg.Wait()
+	close(results)
+
+	for r := range results {
+		if r.err != nil {
+			t.Fatalf("semantic search failed: %v", r.err)
+		}
+		if len(r.paths) != 2 {
+			t.Fatalf("expected 2 results after excluding one image, got %v", r.paths)
+		}
+		for _, p := range r.paths {
+			if p == r.exclude {
+				t.Errorf("search bound to %q returned its own image: %v", r.exclude, r.paths)
+			}
+		}
+	}
+}
+
+// TestSemanticSearchOutputMarshalsToJSON guards the structured content the
+// assistant reads for result thumbnails.
+func TestSemanticSearchOutputMarshalsToJSON(t *testing.T) {
 	output := SemanticSearchOutput{
-		Images: []SemanticSearchResult{
-			{ID: 1, Path: "/x.jpg"},
-			{ID: 2, Path: "/y.jpg"},
-		},
-		Total: 2,
-		Query: "test",
+		Images: []SemanticSearchResult{{ID: 1, Path: "/a.jpg", FileName: "a.jpg"}},
+		Total:  1,
+		Query:  "cats",
 	}
-
-	paths := semanticSearchPaths(output)
-	if len(paths) != 2 {
-		t.Fatalf("expected 2 paths, got %d", len(paths))
+	data, err := json.Marshal(output)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
 	}
-	if paths[0] != "/x.jpg" || paths[1] != "/y.jpg" {
-		t.Errorf("unexpected paths: %v", paths)
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
 	}
-}
-
-// TestImageSearchPaths_EmptyReturnsNil verifies empty results return nil.
-func TestImageSearchPaths_EmptyReturnsNil(t *testing.T) {
-	output := ImageSearchOutput{Images: []ImageSearchResult{}, Total: 0}
-
-	paths := imageSearchPaths(output)
-	if paths != nil {
-		t.Errorf("expected nil for empty output, got %v", paths)
+	images, ok := decoded["images"].([]any)
+	if !ok || len(images) != 1 {
+		t.Fatalf("unexpected images payload: %v", decoded["images"])
 	}
 }

@@ -1,42 +1,35 @@
 package mcpserver
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/flashbacks/core/internal/application/agent"
 	"github.com/flashbacks/core/internal/application/imaging"
 	"github.com/flashbacks/core/internal/infrastructure/llm"
-	"github.com/flashbacks/core/internal/interfaces/handler/helpers"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 )
 
-// FlashbacksMCPServer wraps the official MCP SDK server with domain-specific tools.
+// ConversationImageHeader carries the image the active conversation refers to.
+// The assistant sets it per tool call, so search tools exclude that image from
+// their results; the value is never stored on the server (concurrent
+// conversations must not see each other's image).
+const ConversationImageHeader = "X-Conversation-Image-Path"
+
+// FlashbacksMCPServer exposes core's own tools over MCP. EXIF and web-search
+// tools live in their own services and are composed by the assistant.
 type FlashbacksMCPServer struct {
 	server            *mcp.Server
 	db                *gorm.DB
-	llmFactory        *helpers.LLMFactory
 	llmService        *imaging.LlmOcrService
 	maxMegapixels     float64
 	embeddingBackfill *imaging.EmbeddingBackfillManager
-	exifAgent         *agent.ExifAgent
-	webSearchAgent    *agent.WebSearchAgent
-	// currentImagePath is the image the active conversation refers to. Search
-	// tools exclude it from their results so the source photo is never
-	// returned as a "similar" match. Guarded by currentImagePathMu because
-	// the agent sets it before each tool round.
-	currentImagePath   string
-	currentImagePathMu sync.Mutex
 }
 
-// NewFlashbacksMCPServer creates and configures the MCP server with all tools.
-func NewFlashbacksMCPServer(db *gorm.DB, llmFactory *helpers.LLMFactory, llmService *imaging.LlmOcrService, maxMegapixels float64, embeddingBackfill *imaging.EmbeddingBackfillManager, exifAgent *agent.ExifAgent, webSearchAgent *agent.WebSearchAgent) *FlashbacksMCPServer {
+// NewFlashbacksMCPServer creates and configures the MCP server with all core tools.
+func NewFlashbacksMCPServer(db *gorm.DB, llmService *imaging.LlmOcrService, maxMegapixels float64, embeddingBackfill *imaging.EmbeddingBackfillManager) *FlashbacksMCPServer {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "image-toolkit",
 		Version: "1.0.0",
@@ -45,12 +38,9 @@ func NewFlashbacksMCPServer(db *gorm.DB, llmFactory *helpers.LLMFactory, llmServ
 	s := &FlashbacksMCPServer{
 		server:            srv,
 		db:                db,
-		llmFactory:        llmFactory,
 		llmService:        llmService,
 		maxMegapixels:     maxMegapixels,
 		embeddingBackfill: embeddingBackfill,
-		exifAgent:         exifAgent,
-		webSearchAgent:    webSearchAgent,
 	}
 
 	s.registerImageTools()
@@ -71,106 +61,13 @@ func (s *FlashbacksMCPServer) HTTPHandler() http.Handler {
 	}, nil)
 }
 
-// ToolDefinitions returns all registered tool definitions for use by the agent.
-func (s *FlashbacksMCPServer) ToolDefinitions() []llm.ToolDefinition {
-	tools := []llm.ToolDefinition{
-		recognizeTextToolDef(),
-		generateTagsToolDef(),
-		askAboutImageToolDef(),
-		enhanceImageQualityToolDef(),
-		resizeImageToolDef(),
-		searchByDateToolDef(),
-		searchByLocationToolDef(),
-		searchByPathToolDef(),
-		getCachedMetadataToolDef(),
-		semanticSearchToolDef(),
+// conversationImagePath returns the conversation's image path sent with this
+// MCP request, or "" when the caller did not bind one.
+func conversationImagePath(req *mcp.CallToolRequest) string {
+	if req == nil || req.Extra == nil || req.Extra.Header == nil {
+		return ""
 	}
-
-	// Append EXIF agent tools if available
-	if s.exifAgent != nil {
-		tools = append(tools, s.exifAgent.ToolDefinitions()...)
-	}
-
-	// Append WebSearch agent tools if available
-	if s.webSearchAgent != nil {
-		tools = append(tools, s.webSearchAgent.ToolDefinitions()...)
-	}
-
-	return tools
-}
-
-// SetCurrentImagePath binds the image the active conversation refers to so
-// search tools can exclude it from their results. An empty path clears it.
-func (s *FlashbacksMCPServer) SetCurrentImagePath(imagePath string) {
-	s.currentImagePathMu.Lock()
-	defer s.currentImagePathMu.Unlock()
-	s.currentImagePath = imagePath
-}
-
-// getCurrentImagePath returns the bound conversation image path ("" when unset).
-func (s *FlashbacksMCPServer) getCurrentImagePath() string {
-	s.currentImagePathMu.Lock()
-	defer s.currentImagePathMu.Unlock()
-	return s.currentImagePath
-}
-
-// ExecuteTool runs a tool by name with the given arguments. Search tools
-// return structured ImagePaths alongside the text output; other tools and
-// the EXIF delegate return nil ImagePaths.
-func (s *FlashbacksMCPServer) ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (agent.ToolExecutionResult, error) {
-	// Delegate EXIF tools to the ExifAgent
-	if agent.IsExifTool(name) {
-		if s.exifAgent == nil {
-			return agent.ToolExecutionResult{}, fmt.Errorf("EXIF agent not available")
-		}
-		out, err := s.exifAgent.ExecuteTool(ctx, name, arguments)
-		if err != nil {
-			return agent.ToolExecutionResult{}, err
-		}
-		return agent.ToolExecutionResult{Output: out}, nil
-	}
-
-	// Delegate WebSearch tools to the WebSearchAgent
-	if agent.IsWebSearchTool(name) {
-		if s.webSearchAgent == nil {
-			return agent.ToolExecutionResult{}, fmt.Errorf("WebSearch agent not available")
-		}
-		out, err := s.webSearchAgent.ExecuteTool(ctx, name, arguments)
-		if err != nil {
-			return agent.ToolExecutionResult{}, err
-		}
-		return agent.ToolExecutionResult{Output: out}, nil
-	}
-
-	switch name {
-	case "recognize_text":
-		out, err := s.executeRecognizeText(ctx, arguments)
-		return agent.ToolExecutionResult{Output: out}, err
-	case "generate_tags":
-		out, err := s.executeGenerateTags(ctx, arguments)
-		return agent.ToolExecutionResult{Output: out}, err
-	case "ask_about_image":
-		out, err := s.executeAskAboutImage(ctx, arguments)
-		return agent.ToolExecutionResult{Output: out}, err
-	case "enhance_image_quality":
-		out, err := s.executeEnhanceImageQuality(ctx, arguments)
-		return agent.ToolExecutionResult{Output: out}, err
-	case "resize_image":
-		out, err := s.executeResizeImage(ctx, arguments)
-		return agent.ToolExecutionResult{Output: out}, err
-	case "search_by_date":
-		return s.executeSearchByDate(ctx, arguments)
-	case "search_by_location":
-		return s.executeSearchByLocation(ctx, arguments)
-	case "search_by_path":
-		return s.executeSearchByPath(ctx, arguments)
-	case "get_cached_metadata":
-		return s.executeGetCachedMetadata(ctx, arguments)
-	case "semantic_search":
-		return s.executeSemanticSearch(ctx, arguments)
-	default:
-		return agent.ToolExecutionResult{}, fmt.Errorf("unknown tool: %s", name)
-	}
+	return req.Extra.Header.Get(ConversationImageHeader)
 }
 
 // createVLClient creates a VL (vision-language) LLM client from the VL instrument settings.

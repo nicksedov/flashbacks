@@ -38,14 +38,6 @@ func NewCSRFProtection(i18nSvc *i18n.Service) *CSRFProtection {
 	}
 }
 
-// resolveMessage translates a message key using the i18n service
-func (p *CSRFProtection) resolveMessage(msg i18n.MessageKey) string {
-	if p.i18n != nil {
-		return p.i18n.GetMessage(msg, "en")
-	}
-	return string(msg)
-}
-
 // ShouldSkipCSRF checks if a path should skip CSRF validation
 func (p *CSRFProtection) ShouldSkipCSRF(path string) bool {
 	for _, skipPath := range p.skipPaths {

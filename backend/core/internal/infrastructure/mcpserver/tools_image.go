@@ -113,7 +113,7 @@ func (s *FlashbacksMCPServer) registerImageTools() {
 
 // --- MCP SDK handlers ---
 
-func (s *FlashbacksMCPServer) handleRecognizeText(ctx context.Context, req *mcp.CallToolRequest, input RecognizeTextInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
+func (s *FlashbacksMCPServer) handleRecognizeText(_ context.Context, _ *mcp.CallToolRequest, input RecognizeTextInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
 	result, err := s.runImageAction(input.ImagePath, "recognizeText", "", "en")
 	if err != nil {
 		return nil, ImageAnalysisOutput{}, err
@@ -129,7 +129,7 @@ func (s *FlashbacksMCPServer) handleRecognizeText(ctx context.Context, req *mcp.
 	}, output, nil
 }
 
-func (s *FlashbacksMCPServer) handleGenerateTags(ctx context.Context, req *mcp.CallToolRequest, input GenerateTagsInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
+func (s *FlashbacksMCPServer) handleGenerateTags(_ context.Context, _ *mcp.CallToolRequest, input GenerateTagsInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
 	result, err := s.runImageAction(input.ImagePath, "tags", "", "en")
 	if err != nil {
 		return nil, ImageAnalysisOutput{}, err
@@ -147,10 +147,8 @@ func (s *FlashbacksMCPServer) handleGenerateTags(ctx context.Context, req *mcp.C
 	}, output, nil
 }
 
-func (s *FlashbacksMCPServer) handleEnhanceImageQuality(ctx context.Context, req *mcp.CallToolRequest, input EnhanceImageQualityInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
-	instruction := input.Instruction
-
-	result, err := s.runImageEnhancement(input.ImagePath, instruction, "en")
+func (s *FlashbacksMCPServer) handleEnhanceImageQuality(_ context.Context, _ *mcp.CallToolRequest, input EnhanceImageQualityInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
+	result, err := s.runImageEnhancement(input.ImagePath, "en")
 	if err != nil {
 		return nil, ImageAnalysisOutput{}, err
 	}
@@ -165,7 +163,7 @@ func (s *FlashbacksMCPServer) handleEnhanceImageQuality(ctx context.Context, req
 	}, output, nil
 }
 
-func (s *FlashbacksMCPServer) handleAskAboutImage(ctx context.Context, req *mcp.CallToolRequest, input AskAboutImageInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
+func (s *FlashbacksMCPServer) handleAskAboutImage(_ context.Context, _ *mcp.CallToolRequest, input AskAboutImageInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
 	lang := input.Language
 	if lang == "" {
 		lang = "en"
@@ -185,7 +183,7 @@ func (s *FlashbacksMCPServer) handleAskAboutImage(ctx context.Context, req *mcp.
 	}, output, nil
 }
 
-func (s *FlashbacksMCPServer) handleResizeImage(ctx context.Context, req *mcp.CallToolRequest, input ResizeImageInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
+func (s *FlashbacksMCPServer) handleResizeImage(_ context.Context, _ *mcp.CallToolRequest, input ResizeImageInput) (*mcp.CallToolResult, ImageAnalysisOutput, error) {
 	outputPath := input.OutputPath
 	if outputPath == "" {
 		outputPath = input.ImagePath + ".resized"
@@ -232,7 +230,7 @@ type enhancementResult struct {
 // The enhanced image is saved to a temporary file (originalPath + ".enhanced").
 // The result includes a JSON payload with the temp path so the frontend can
 // show a before/after comparison and let the user accept or reject the changes.
-func (s *FlashbacksMCPServer) runImageEnhancement(imagePath, instruction, language string) (*imageActionResult, error) {
+func (s *FlashbacksMCPServer) runImageEnhancement(imagePath, language string) (*imageActionResult, error) {
 	if language == "" {
 		language = "en"
 	}
@@ -252,10 +250,9 @@ func (s *FlashbacksMCPServer) runImageEnhancement(imagePath, instruction, langua
 	}
 
 	// Step 1: Pre-analyze image with VL LLM to generate enhancement recommendations.
-	// This step is mandatory — it provides image-specific guidance to the editing LLM.
-	// The instruction parameter is intentionally ignored here: the general enhancement
-	// guidelines are already in the system prompt, and the pre-analysis below provides
-	// image-specific, actionable recommendations in English.
+	// This step is mandatory — it provides image-specific guidance to the editing LLM;
+	// the general enhancement guidelines are already in the system prompt, and the
+	// pre-analysis provides image-specific, actionable recommendations in English.
 	vlClient, _, _, vlErr := s.createVLClient()
 	if vlErr != nil {
 		return nil, fmt.Errorf("pre-analysis VL client unavailable: %w", vlErr)

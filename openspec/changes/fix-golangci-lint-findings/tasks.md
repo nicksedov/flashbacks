@@ -48,7 +48,7 @@
       decision 1 (flag any genuine correctness bug found en route in the
       apply report).
 - [ ] 7.2 Fix the 15 staticcheck findings per design decision 3.
-- [ ] 7.3 Delete the 3 `unused` dead-code findings and remove the 2
+- [x] 7.3 Delete the 3 `unused` dead-code findings and remove the 2
       `ineffassign` redundant assignments per design decision 4.
 - [ ] 7.4 Verify: `cd backend/core && golangci-lint run ./...` exits 0,
       `go vet ./...` clean, `go test ./internal/application/... -count=1`

@@ -314,13 +314,15 @@ func tagHash(tagText string) string {
 func saveTagHash(db *gorm.DB, imageFileID uint, hash string) {
 	var record domain.EmbeddingSetupHash
 	result := db.Where("image_file_id = ?", imageFileID).First(&record)
-	if result.Error == gorm.ErrRecordNotFound {
+	switch result.Error {
+	case gorm.ErrRecordNotFound:
 		record = domain.EmbeddingSetupHash{ImageFileID: imageFileID, TagHash: hash}
 		if err := db.Create(&record).Error; err != nil {
 			log.Printf("Embedding backfill: failed to save tag hash for image %d: %v", imageFileID, err)
 		}
-	} else if result.Error == nil {
-		db.Model(&record).Update("tag_hash", hash)
+	case nil:
+		// Best-effort update: the backfill re-derives and re-saves the hash on the next run.
+		_ = db.Model(&record).Update("tag_hash", hash).Error
 	}
 }
 

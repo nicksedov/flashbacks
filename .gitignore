@@ -175,3 +175,6 @@ blob-report/
 # ===========================
 # Captured provider model-catalog responses and request scripts
 models/
+
+# TypeScript incremental build caches
+*.tsbuildinfo

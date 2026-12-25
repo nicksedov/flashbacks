@@ -83,12 +83,10 @@ func (s *Server) handleSmartSearch(c *gin.Context) {
 
 	// Merge and rank results from both streams
 	finalResult := imaging.MergeAndRankResults(exactResults, embeddingResult.Images)
-	finalResult.Query = query
 
 	// Slice to requested limit
 	if len(finalResult.Images) > limit {
 		finalResult.Images = finalResult.Images[:limit]
-		finalResult.Total = limit
 	}
 
 	images := make([]smartSearchImageDTO, 0, len(finalResult.Images))

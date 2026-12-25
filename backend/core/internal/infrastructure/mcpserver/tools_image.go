@@ -5,10 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -226,42 +224,6 @@ type enhancementResult struct {
 	Prompt       string `json:"prompt,omitempty"`
 }
 
-// runImageAction executes an AI action on an image identified by its path.
-// For the "tags" action, it checks the image_tags cache first and saves
-// newly generated tags back to the cache.
-// backupOriginalImage copies the original image to the exifBackupDir for safekeeping.
-func (s *FlashbacksMCPServer) backupOriginalImage(imagePath string) error {
-	var settings domain.AppSettings
-	if err := s.db.First(&settings, 1).Error; err != nil {
-		return fmt.Errorf("app settings not found: %w", err)
-	}
-	if settings.ExifBackupDir == "" {
-		return nil // no backup directory configured, skip
-	}
-
-	// Copy the original file to the backup directory
-	// Keep the same filename structure to allow restoration
-	dest := filepath.Join(settings.ExifBackupDir, filepath.Base(imagePath))
-	input, err := os.Open(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to open original image: %w", err)
-	}
-	defer input.Close()
-
-	output, err := os.Create(dest)
-	if err != nil {
-		return fmt.Errorf("failed to create backup at %s: %w", dest, err)
-	}
-	defer output.Close()
-
-	if _, err := io.Copy(output, input); err != nil {
-		return fmt.Errorf("failed to copy image to backup: %w", err)
-	}
-
-	log.Printf("enhance_image_quality: backed up original to %s", dest)
-	return nil
-}
-
 // runImageEnhancement performs AI-powered image quality enhancement.
 // Uses a two-step process:
 //  1. Pre-analyze the image with a VL LLM to get enhancement recommendations
@@ -375,6 +337,9 @@ func (s *FlashbacksMCPServer) runImageEnhancement(imagePath, instruction, langua
 	}, nil
 }
 
+// runImageAction executes an AI action on an image identified by its path.
+// For the "tags" action, it checks the image_tags cache first and saves
+// newly generated tags back to the cache.
 func (s *FlashbacksMCPServer) runImageAction(imagePath, action, question, language string) (*imageActionResult, error) {
 	if language == "" {
 		language = "en"

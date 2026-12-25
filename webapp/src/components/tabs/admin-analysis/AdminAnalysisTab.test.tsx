@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { AdminAnalysisTab } from "./AdminAnalysisTab"
 import { hasClass } from "@/test/dom"
-import type { FaceStatusResponse, LlmModelDTO, LlmSettingsResponse, TagScanStatusResponse } from "@/types"
+import type { FaceStatusResponse, LlmSettingsResponse, TagScanStatusResponse } from "@/types"
 
 // Controls which locale the mocked translator resolves.
 const languageState = vi.hoisted(() => ({ language: "en" as "en" | "ru" }))
@@ -19,6 +19,8 @@ const endpoints = vi.hoisted(() => ({
   startOcrClassificationChanges: vi.fn(),
   stopOcrClassification: vi.fn(),
   fetchSettings: vi.fn(() => Promise.resolve({ ocrConcurrentRequests: 4 })),
+  updateSettings: vi.fn(() => Promise.resolve({})),
+  fetchSyncStatus: vi.fn(() => Promise.resolve({ running: false, syncInProgress: false })),
   fetchExifServiceStatus: vi.fn(() => Promise.resolve({ enabled: false, health: "unknown" })),
   fetchTagScanStatus: vi.fn((): Promise<TagScanStatusResponse | null> => Promise.resolve(null)),
   pauseTagScan: vi.fn(),
@@ -53,29 +55,9 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 
-const chatModel: LlmModelDTO = {
-  id: "minicpm-v",
-  name: "MiniCPM-V",
-  capabilities: ["chat", "tool_calling", "vision"],
-  inputModalities: ["text", "image"],
-  outputModalities: ["text"],
-}
-
-const embeddingOnlyModel: LlmModelDTO = {
-  id: "nomic-embed-text",
-  name: "Nomic Embed Text",
-  capabilities: ["embedding"],
-  inputModalities: ["text"],
-  outputModalities: ["text"],
-}
-
-const chatOnlyModel: LlmModelDTO = {
-  id: "llama3",
-  name: "llama3",
-  capabilities: ["chat"],
-  inputModalities: ["text"],
-  outputModalities: ["text"],
-}
+vi.mock("@/components/settings/SyncHistoryDialog", () => ({
+  SyncHistoryDialog: () => null,
+}))
 
 const settings: LlmSettingsResponse = {
   instruments: [
@@ -93,254 +75,10 @@ const settings: LlmSettingsResponse = {
   ],
 }
 
-// modelsResponse builds a models payload.
-function modelsResponse(models: LlmModelDTO[], stale = false) {
-  return { success: true, provider: "ollama", models, stale, refreshError: stale ? "provider unreachable" : undefined }
-}
-
-// instrumentCard returns the card element that owns an instrument heading, so
-// assertions can target one instrument instead of the whole tab.
-function instrumentCard(heading: string): HTMLElement {
-  const card = screen.getByText(heading).closest(".rounded-lg")
-  if (!(card instanceof HTMLElement)) {
-    throw new Error(`instrument card ${heading} not found`)
-  }
-  return card
-}
-
-// openModelSearch waits for the card's model control (populated from the stored
-// catalog), opens it, and returns its search field. The provider selector is the
-// first combobox inside a card, the model control the second; the open panel is
-// portaled to document.body.
-async function openModelSearch(
-  cardHeading: string,
-  searchPlaceholder = "Search models…"
-): Promise<HTMLInputElement> {
-  let comboboxes: HTMLElement[] = []
-  await waitFor(() => {
-    comboboxes = within(instrumentCard(cardHeading)).getAllByRole("combobox")
-    expect(comboboxes.length).toBeGreaterThan(1)
-  })
-  fireEvent.click(comboboxes[comboboxes.length - 1])
-  return screen.getByLabelText(searchPlaceholder) as HTMLInputElement
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   languageState.language = "en"
   endpoints.fetchLlmSettings.mockResolvedValue(settings)
-  endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel]))
-})
-
-describe("AdminAnalysisTab", () => {
-  it("loads models on mount without forcing a refresh", async () => {
-    render(<AdminAnalysisTab />)
-
-    await waitFor(() => expect(endpoints.fetchLlmModels).toHaveBeenCalled())
-    expect(endpoints.fetchLlmModels).toHaveBeenCalledWith("ollama_1", false)
-
-    // The instrument dropdowns are filled from the stored catalog without the
-    // admin pressing "load models".
-    await waitFor(() =>
-      expect(screen.getAllByText("Enter model name manually").length).toBeGreaterThan(0)
-    )
-  })
-
-  it("refresh action replaces the dropdown models", async () => {
-    endpoints.fetchLlmModels
-      .mockResolvedValueOnce(modelsResponse([chatModel]))
-      .mockResolvedValue(modelsResponse([embeddingOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    await waitFor(() =>
-      expect(screen.getAllByText("Enter model name manually")).toHaveLength(3)
-    )
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Load models/i })[0])
-
-    await waitFor(() => expect(endpoints.fetchLlmModels).toHaveBeenCalledWith("ollama_1", true))
-
-    // The refreshed catalog replaces the previous list: only the embedding
-    // instrument still finds a compatible model, so a merge cannot explain this.
-    await waitFor(() =>
-      expect(screen.getAllByText("Enter model name manually")).toHaveLength(1)
-    )
-  })
-
-  it("renders the stale notice in English", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel], true))
-
-    render(<AdminAnalysisTab />)
-
-    await screen.findAllByText("The model list may be outdated")
-    // The instrument card itself must carry the notice, not only the
-    // embeddings section.
-    expect(
-      within(instrumentCard("Chat LLM Settings")).queryByText("The model list may be outdated")
-    ).not.toBeNull()
-  })
-
-  it("renders the stale notice in Russian", async () => {
-    languageState.language = "ru"
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel], true))
-
-    render(<AdminAnalysisTab />)
-
-    await screen.findAllByText("Список моделей может быть устаревшим")
-    expect(
-      within(instrumentCard("Настройки чат LLM")).queryByText("Список моделей может быть устаревшим")
-    ).not.toBeNull()
-  })
-
-  it("renders a search field in the chat card model dropdown", async () => {
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
-    expect(search.getAttribute("aria-label")).toBe("Search models…")
-    expect(screen.getByRole("listbox")).not.toBeNull()
-  })
-
-  it("filters chat models by the typed substring", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel, chatOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2))
-
-    fireEvent.change(search, { target: { value: "llama" } })
-
-    const listed = screen.getAllByRole("option")
-    expect(listed).toHaveLength(1)
-    expect(listed[0].textContent).toContain("llama3")
-  })
-
-  it("matches model labels regardless of letter case", async () => {
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    fireEvent.change(search, { target: { value: "MINI" } })
-
-    const listed = screen.getAllByRole("option")
-    expect(listed).toHaveLength(1)
-    expect(listed[0].textContent).toContain("MiniCPM-V")
-  })
-
-  it("never lists a model incompatible with the instrument", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(
-      modelsResponse([chatModel, embeddingOnlyModel])
-    )
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    fireEvent.change(search, { target: { value: "Nomic" } })
-
-    // The embedding-only model matches the query but lacks the chat capability,
-    // so it can never appear in the chat dropdown.
-    expect(screen.queryAllByRole("option")).toHaveLength(0)
-    expect(screen.getByText("No models match your search")).not.toBeNull()
-  })
-
-  it("restores every compatible model when the query is cleared", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel, chatOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2))
-    fireEvent.change(search, { target: { value: "llama" } })
-    expect(screen.getAllByRole("option")).toHaveLength(1)
-
-    fireEvent.change(search, { target: { value: "" } })
-
-    expect(screen.getAllByRole("option")).toHaveLength(2)
-  })
-
-  it("reopens the dropdown unfiltered", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel, chatOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2))
-    fireEvent.change(search, { target: { value: "llama" } })
-    fireEvent.keyDown(search, { key: "Escape" })
-
-    const reopened = await openModelSearch("Chat LLM Settings")
-
-    expect(reopened.value).toBe("")
-    expect(screen.getAllByRole("option")).toHaveLength(2)
-  })
-
-  it("shows the no-match message in English", async () => {
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    fireEvent.change(search, { target: { value: "zzz" } })
-
-    expect(screen.getByText("No models match your search")).not.toBeNull()
-  })
-
-  it("shows the no-match message in Russian", async () => {
-    languageState.language = "ru"
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Настройки чат LLM", "Поиск моделей…")
-    fireEvent.change(search, { target: { value: "zzz" } })
-
-    expect(screen.getByText("Нет моделей, соответствующих поиску")).not.toBeNull()
-  })
-
-  it("keeps the saved model when a filtered dropdown is closed", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel, chatOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2))
-    // "llama" hides the saved model, then the dropdown is dismissed.
-    fireEvent.change(search, { target: { value: "llama" } })
-    fireEvent.keyDown(search, { key: "Escape" })
-
-    expect(screen.queryByRole("listbox")).toBeNull()
-    expect(endpoints.updateLlmSettings).not.toHaveBeenCalled()
-  })
-
-  it("saves the model chosen from a filtered list", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(modelsResponse([chatModel, chatOnlyModel]))
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Chat LLM Settings")
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2))
-    fireEvent.change(search, { target: { value: "llama" } })
-    fireEvent.click(screen.getByRole("option", { name: "llama3" }))
-
-    await waitFor(() =>
-      expect(endpoints.updateLlmSettings).toHaveBeenCalledWith({
-        instrumentType: "chat",
-        instrumentModel: "llama3",
-      })
-    )
-  })
-
-  it("renders a search field in the embeddings card model dropdown", async () => {
-    endpoints.fetchLlmModels.mockResolvedValue(
-      modelsResponse([chatModel, embeddingOnlyModel])
-    )
-
-    render(<AdminAnalysisTab />)
-
-    const search = await openModelSearch("Embeddings LLM Settings")
-
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
-    expect(search.getAttribute("aria-label")).toBe("Search models…")
-    expect(screen.getAllByRole("option")[0].textContent).toContain("Nomic Embed Text")
-  })
 })
 
 describe("AdminAnalysisTab tagging schedule", () => {
@@ -652,5 +390,21 @@ describe("periodic task cards", () => {
     const line = tagging.querySelector('[data-slot="periodic-job-next-run"]')
     expect(line).not.toBeNull()
     expect(line!.textContent).toContain("Следующий запуск")
+  })
+})
+describe("AdminAnalysisTab sync schedule", () => {
+  // design-system.schedule-editor-shared (sync side)
+  it("renders the sync schedule through the shared schedule editor", () => {
+    const { container } = render(<AdminAnalysisTab />)
+
+    const editor = container.querySelector('[data-slot="schedule-editor"]')
+    expect(editor).not.toBeNull()
+    expect(container.querySelectorAll('[data-slot="schedule-day"]')).toHaveLength(7)
+
+    // The save action sits in the schedule editor's time row and matches the
+    // h-9 hour/minute select fields.
+    const saveButton = within(editor as HTMLElement).getByRole("button", { name: "Save" })
+    expect(saveButton.closest('[data-slot="schedule-time-row"]')).not.toBeNull()
+    expect(hasClass(saveButton, "h-9")).toBe(true)
   })
 })

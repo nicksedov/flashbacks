@@ -54,7 +54,7 @@ The webapp SHALL expose exactly one `Select` primitive and one set of tab semant
 
 #### Scenario: Underline tabs have no divider under the tab set
 
-- **WHEN** a `Tabs` with the `underline` variant renders a set of tabs (for example, admin settings "Основные", "Инструменты анализа", "LLM провайдеры")
+- **WHEN** a `Tabs` with the `underline` variant renders a set of tabs (for example, admin settings "Основные", "Инструменты анализа", "LLM провайдеры", "LLM модели")
 - **THEN** there is no horizontal divider line under the set of tabs; the active tab is indicated only by its own bottom underline
 
 ### Requirement: Dialog surface uses tokens

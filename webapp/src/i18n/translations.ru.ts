@@ -551,6 +551,7 @@ export const translationsRu = {
   "adminSettings.tabs.general": "Основные",
   "adminSettings.tabs.analysis": "Инструменты анализа",
   "adminSettings.tabs.llmProviders": "LLM провайдеры",
+  "adminSettings.tabs.llmModels": "LLM модели",
   "adminPanel.ocr.title": "Поиск документов с OCR",
   "adminPanel.ocr.description": "Поиск и классификация изображений для обнаружения текстовых документов с помощью OCR",
   "adminPanel.ocr.scanAll": "Сканировать все",

@@ -1,17 +1,19 @@
 import { useState } from "react"
-import { Settings, Brain, Server } from "lucide-react"
+import { Settings, Brain, Server, Cpu } from "lucide-react"
 import { useTranslation } from "@/i18n"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AdminGeneralTab } from "./AdminGeneralTab"
 import { AdminAnalysisTab } from "./admin-analysis/AdminAnalysisTab"
 import { AdminLlmProvidersTab } from "./AdminLlmProvidersTab"
+import { AdminLlmModelsTab } from "./AdminLlmModelsTab"
 
-type AdminTab = "general" | "analysis" | "llmProviders"
+type AdminTab = "general" | "analysis" | "llmProviders" | "llmModels"
 
 const TABS = [
   { id: "general" as const, labelKey: "adminSettings.tabs.general" as const, icon: Settings },
   { id: "analysis" as const, labelKey: "adminSettings.tabs.analysis" as const, icon: Brain },
   { id: "llmProviders" as const, labelKey: "adminSettings.tabs.llmProviders" as const, icon: Server },
+  { id: "llmModels" as const, labelKey: "adminSettings.tabs.llmModels" as const, icon: Cpu },
 ]
 
 export function AdminSettingsTab() {
@@ -43,6 +45,7 @@ export function AdminSettingsTab() {
           {activeTab === "general" && <AdminGeneralTab />}
           {activeTab === "analysis" && <AdminAnalysisTab />}
           {activeTab === "llmProviders" && <AdminLlmProvidersTab />}
+          {activeTab === "llmModels" && <AdminLlmModelsTab />}
         </div>
       </div>
     </div>

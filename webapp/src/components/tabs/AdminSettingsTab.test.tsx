@@ -10,6 +10,7 @@ vi.mock("@/i18n", () => ({
 vi.mock("./AdminGeneralTab", () => ({ AdminGeneralTab: () => null }))
 vi.mock("./admin-analysis/AdminAnalysisTab", () => ({ AdminAnalysisTab: () => null }))
 vi.mock("./AdminLlmProvidersTab", () => ({ AdminLlmProvidersTab: () => null }))
+vi.mock("./AdminLlmModelsTab", () => ({ AdminLlmModelsTab: () => null }))
 
 describe("AdminSettingsTab", () => {
   it("wraps the settings tab list instead of overflowing on mobile", () => {

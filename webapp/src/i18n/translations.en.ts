@@ -551,6 +551,7 @@ export const translationsEn = {
   "adminSettings.tabs.general": "General",
   "adminSettings.tabs.analysis": "Analysis Tools",
   "adminSettings.tabs.llmProviders": "LLM Providers",
+  "adminSettings.tabs.llmModels": "LLM models",
   "adminPanel.ocr.title": "OCR Document Search",
   "adminPanel.ocr.description": "Search and classify images to find text documents using OCR",
   "adminPanel.ocr.scanAll": "Scan All",

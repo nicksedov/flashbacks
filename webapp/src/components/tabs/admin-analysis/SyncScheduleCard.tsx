@@ -92,6 +92,49 @@ export function SyncScheduleCard() {
           <CardDescription>{t("settings.dailySync.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <details data-slot="sync-schedule-details" className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">
+              {t("settings.dailySync.howItWorks")}
+            </summary>
+            <div className="mt-2 space-y-3">
+              <div>
+                <div className="font-medium text-foreground">{t("settings.dailySync.stepsTitle")}</div>
+                <ol className="mt-1 list-decimal space-y-1 pl-5">
+                  <li>{t("settings.dailySync.stepScan")}</li>
+                  <li>{t("settings.dailySync.stepCompare")}</li>
+                  <li>{t("settings.dailySync.stepProcess")}</li>
+                  <li>{t("settings.dailySync.stepCleanup")}</li>
+                  <li>{t("settings.dailySync.stepRecord")}</li>
+                </ol>
+              </div>
+              <div>
+                <div className="font-medium text-foreground">{t("settings.dailySync.changesTitle")}</div>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>
+                    <span className="font-medium text-foreground">{t("settings.dailySync.changeNew")}:</span>{" "}
+                    {t("settings.dailySync.changeNewDetail")}
+                  </li>
+                  <li>
+                    <span className="font-medium text-foreground">{t("settings.dailySync.changeModified")}:</span>{" "}
+                    {t("settings.dailySync.changeModifiedDetail")}
+                  </li>
+                  <li>
+                    <span className="font-medium text-foreground">{t("settings.dailySync.changeMoved")}:</span>{" "}
+                    {t("settings.dailySync.changeMovedDetail")}
+                  </li>
+                  <li>
+                    <span className="font-medium text-foreground">{t("settings.dailySync.changeDeleted")}:</span>{" "}
+                    {t("settings.dailySync.changeDeletedDetail")}
+                  </li>
+                  <li>
+                    <span className="font-medium text-foreground">{t("settings.dailySync.changeUnchanged")}:</span>{" "}
+                    {t("settings.dailySync.changeUnchangedDetail")}
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </details>
+
           <ScheduleEditor
             mode="at"
             idPrefix="sync"

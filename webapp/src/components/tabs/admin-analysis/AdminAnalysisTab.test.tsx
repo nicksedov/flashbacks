@@ -407,4 +407,16 @@ describe("AdminAnalysisTab sync schedule", () => {
     expect(saveButton.closest('[data-slot="schedule-time-row"]')).not.toBeNull()
     expect(hasClass(saveButton, "h-9")).toBe(true)
   })
+
+  it("describes the background sync steps and change handling", () => {
+    render(<AdminAnalysisTab />)
+
+    const details = document.querySelector('[data-slot="sync-schedule-details"]')
+    expect(details).not.toBeNull()
+    expect(details?.textContent).toContain("How the background sync works")
+    expect(details?.textContent).toContain("New file")
+    expect(details?.textContent).toContain("Modified file")
+    expect(details?.textContent).toContain("Moved file")
+    expect(details?.textContent).toContain("Deleted file")
+  })
 })

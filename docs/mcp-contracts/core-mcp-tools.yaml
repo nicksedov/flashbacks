@@ -1,22 +1,22 @@
 # Flashbacks MCP Tools — API Service (LLM Agent)
-# Version: 1.1.0
+# Version: 1.2.0
 #
-# These are the tools exposed to the AI agent via FlashbacksMCPServer.
-# Tools are divided into two groups by source:
-#   - Core tools: query DB cache, run VL LLM analysis, search
-#   - EXIF tools: read/write/validate EXIF in actual image files (delegated to ExifAgent → EXIF microservice)
+# These are the tools exposed by the core MCP server (/api/mcp and the internal
+# /internal/v1/mcp used by the AI assistant): DB cache queries, VL LLM analysis
+# and search. EXIF tools live on the exif service (/exif/mcp,
+# docs/mcp-contracts/exif-mcp-tools.yaml) and web search on the websearch
+# service (/mcp, docs/mcp-contracts/websearch-mcp-tools.yaml); the assistant
+# composes all three MCP servers.
 #
-# v1.1.0 changes:
-#   - Removed describe_image (merged into ask_about_image)
-#   - Removed read_gps (merged into read_exif_fields)
-#   - Renamed read_exif → read_exif_fields
-#   - Renamed read_all_metadata → dump_exif_raw
-#   - Renamed get_image_metadata → get_cached_metadata (clarifies DB source)
+# v1.2.0 changes:
+#   - Removed the EXIF tools: the exif service exposes them itself
+#   - Conversation image exclusion arrives per request in the
+#     X-Conversation-Image-Path header instead of process state
 #
-# Total: 16 tools (8 core + 8 EXIF)
+# Total: 8 tools (all core-owned)
 
 server: core
-version: 1.1.0
+version: 1.2.0
 
 tools:
   # ── Core: Image Analysis (VL LLM) ──────────────────────────
@@ -135,139 +135,17 @@ tools:
         required: true
         description: Absolute path to the image file
 
-  # ── EXIF: File-level Read ──────────────────────────────────
-  - name: read_exif_fields
-    description: |
-      Read structured EXIF fields directly from the image file (camera, lens,
-      ISO, aperture, shutter, focal length, date, orientation, GPS).
-      Always current — reads the actual file, not the DB cache.
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
-        description: Absolute path to the image file
-
-  - name: dump_exif_raw
-    description: |
-      Dump ALL raw EXIF tags from the image file (complete tag listing,
-      unprocessed values). Use when you need the full EXIF data, not just
-      the common fields returned by read_exif_fields.
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
-        description: Absolute path to the image file
-
-  # ── EXIF: File-level Write ─────────────────────────────────
-  - name: write_gps
-    description: Write GPS coordinates to image EXIF. Uses a 3-attempt strategy with automatic backup of the original file.
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
-        description: Absolute path to the image file
-      - name: latitude
-        type: number
-        required: true
-        description: GPS latitude (-90 to 90)
-      - name: longitude
-        type: number
-        required: true
-        description: GPS longitude (-180 to 180)
-      - name: backup_dir
-        type: string
-        required: true
-        description: Directory for backup copies (auto-injected by ExifAgent from app settings)
-
-  - name: write_exif_field
-    description: Write an arbitrary EXIF tag value to the image file (e.g., DateTimeOriginal, ImageDescription)
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
-        description: Absolute path to the image file
-      - name: tag
-        type: string
-        required: true
-        description: EXIF tag name
-      - name: value
-        type: string
-        required: true
-        description: Value to write
-      - name: backup_dir
-        type: string
-        required: false
-        description: Directory for backup copies (auto-injected by ExifAgent if not provided)
-
-  # ── EXIF: Utilities ────────────────────────────────────────
-  - name: strip_exif
-    description: Remove specified EXIF tags from the image file (or all tags if tags parameter is omitted)
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
-        description: Absolute path to the image file
-      - name: tags
-        type: array
-        items: string
-        required: false
-        description: Tags to remove (omit to strip all EXIF)
-      - name: backup_dir
-        type: string
-        required: false
-        description: Directory for backup copies (auto-injected by ExifAgent if not provided)
-
-  - name: copy_exif
-    description: Copy EXIF data from a source image file to a target image file
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: source_path
-        type: string
-        required: true
-        description: Absolute path to the source image file
-      - name: target_path
-        type: string
-        required: true
-        description: Absolute path to the target image file
-      - name: tags
-        type: array
-        items: string
-        required: false
-        description: Specific tags to copy (omit to copy all)
-      - name: backup_dir
-        type: string
-        required: false
-        description: Directory for backup copies (auto-injected by ExifAgent if not provided)
-
-  - name: compare_exif
-    description: Compare EXIF metadata between two image files, return differences
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path1
-        type: string
-        required: true
-      - name: path2
-        type: string
-        required: true
-
-  - name: validate_exif
-    description: Validate EXIF integrity of an image file (check for corruption, InteropIFD issues)
-    source: "ExifAgent → EXIF microservice"
-    parameters:
-      - name: path
-        type: string
-        required: true
+  # EXIF tools are exposed by the exif service itself (/exif/mcp,
+  # docs/mcp-contracts/exif-mcp-tools.yaml) and web search by the websearch
+  # service (/mcp, docs/mcp-contracts/websearch-mcp-tools.yaml). The AI
+  # assistant composes all three MCP servers; the core MCP server exposes only
+  # the tools above.
 
 # ── Architecture Notes ───────────────────────────────────────
 #
 # Two sources of metadata truth:
 #   get_cached_metadata → DB (image_metadata table, populated by background sync)
-#   read_exif_fields    → File (actual EXIF via exif microservice)
+#   read_exif_fields    → File (EXIF microservice tools, documented separately)
 #
 # The LLM should prefer get_cached_metadata for quick lookups and
 # read_exif_fields / dump_exif_raw when it needs guaranteed up-to-date data.

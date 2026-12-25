@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flashbacks/core/internal/infrastructure/llm"
+	"assistant/internal/infrastructure/llm"
 )
 
 // WebSearchAgent is a sub-agent that delegates web search operations to the websearch microservice via MCP.

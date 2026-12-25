@@ -13,6 +13,7 @@ Flashbacks is a microservices-based image management platform with AI-powered se
 | **exif** | 5172 | EXIF metadata extraction | Go 1.25+ |
 | **ocr** | 5174 | Text recognition in images | Go 1.25+ |
 | **websearch** | 5178 | Web search over SearXNG (MCP `web_search` tool) | Go 1.26+ |
+| **assistant** | 5179 | AI Assistant: conversations, agent loop, LLM tool orchestration (MCP client of core/exif/websearch) | Go 1.26+ |
 | **faces** | 5173 | Face detection, embedding and clustering | Python 3.11+, FastAPI, ONNX Runtime |
 | **registry** | 5176 | Service discovery + configuration KV store | Go 1.25+, embedded etcd |
 | **postgres** | 5432 | Database (multiple logical DBs) | PostgreSQL 16 with pgvector |
@@ -27,6 +28,7 @@ flashbacks/
 │   ├── exif/                 # EXIF metadata service
 │   ├── ocr/                  # OCR text detection service
 │   ├── websearch/            # SearXNG-backed web search MCP service
+│   ├── assistant/            # AI Assistant service (chat, agent, MCP tool orchestration)
 │   ├── faces/                # Face recognition service (Python/FastAPI)
 │   └── registry/             # Service discovery + config registry (embedded etcd)
 ├── tools/                    # Utilities (embeddings-builder)
@@ -90,10 +92,13 @@ flashbacks/
 └───────────────┘
 ```
 
-All Go services (`core`, `exif`, `ocr`, `registry`) register with the
-**registry** (`:5176`, embedded etcd) and read their configuration, secrets,
-and peer locations from it. The `faces` service is a Python/FastAPI service
-(`core` addresses it through `FACES_SERVICE_URL`).
+Every backend service (`core`, `exif`, `ocr`, `websearch`, `faces`, `assistant`)
+registers itself with the **registry** (`:5176`, embedded etcd) and reads its
+configuration, secrets and peer locations from it. Consumers resolve peers
+through discovery (`core` resolves `exif`, `ocr`, `faces`, `websearch` and
+`assistant`; the `assistant` resolves `core`, `exif` and `websearch`), falling
+back to the `*_SERVICE_URL` bootstrap value only when the registry cannot
+answer.
 
 ## Data Flow
 
@@ -110,11 +115,12 @@ and peer locations from it. The `faces` service is a Python/FastAPI service
 ### AI Chat / Smart Search
 
 1. User sends query via **webui** chat interface
-2. **core** processes query through LLM agent
-3. Agent may:
-   - Search images via tag embeddings (pgvector similarity)
-   - Call OCR service for text-based queries
-   - Return results with image previews
+2. **core** authenticates the session and proxies `/api/chat/*` to the **assistant** service (resolved from the registry)
+3. The assistant runs the LLM agent loop and persists conversations in its own tables; its tool calls go over MCP to **core** (`/internal/v1/mcp`), **exif** (`/exif/mcp`) and **websearch** (`/mcp`)
+4. Tool results may include:
+   - Images found via tag embeddings (pgvector similarity)
+   - Text recognized through the OCR/VL instruments owned by core
+   - Results with image previews streamed back through core
 
 ### Authentication Flow
 
@@ -127,7 +133,8 @@ and peer locations from it. The `faces` service is a Python/FastAPI service
 
 A single PostgreSQL database (`flashbacks`) is shared by every service. `core`
 owns most tables and auto-migrates them on startup; the `exif` service owns
-`image_metadata` and `geolocation_caches`.
+`image_metadata` and `geolocation_caches`; the `assistant` service owns
+`conversations` and `conversation_messages`.
 
 ```
 # Owned by core
@@ -139,12 +146,14 @@ users                 # User accounts
 sessions              # Authentication sessions
 llm_settings          # LLM provider configuration
 llm_providers         # LLM provider instances
-conversations         # Chat history
-conversation_messages # Chat messages
 
 # Owned by exif
 image_metadata        # EXIF metadata per image
 geolocation_caches    # Geolocation data
+
+# Owned by assistant
+conversations         # Chat history
+conversation_messages # Chat messages
 ```
 
 ## Security
@@ -162,10 +171,14 @@ All services communicate via HTTP REST:
 | From | To | Purpose |
 |------|-----|---------|
 | webui | core | All user operations |
-| core/exif/ocr | registry | Registration, configuration, secrets |
+| every service | registry | Self-registration, discovery, configuration, secrets |
 | core | exif | EXIF extraction (URL resolved from discovery) |
 | core | ocr | Text recognition (URL resolved from discovery) |
-| core | faces | Face detection, embedding and clustering (`FACES_SERVICE_URL`) |
+| core | faces | Face detection, embedding and clustering (URL resolved from discovery) |
+| core | websearch | Web search for the assistant toolset (URL resolved from discovery) |
+| core | assistant | `/api/chat/*` proxy and internal service API (URL resolved from discovery) |
+| assistant | core | Chat LLM config (`/internal/v1/llm/chat`) and core MCP tools (`/internal/v1/mcp`) |
+| assistant | exif, websearch | MCP tools (`/exif/mcp`, `/mcp`), resolved from discovery |
 | embeddings-builder | core DB | Populate embeddings |
 
 ## Configuration Management

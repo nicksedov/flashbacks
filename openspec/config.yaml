@@ -13,23 +13,32 @@ context: |
   - webapp (5180 dev / 80 container): React 19, TypeScript 6, Vite 8,
     Tailwind CSS 4, Radix UI, React Leaflet, react-markdown, sonner, Vitest 4,
     ESLint 9
-  - core (5170): Go 1.25, Gin, GORM (Postgres + SQLite), Google Wire,
-    pgvector, MCP go-sdk
-  - exif (5172): Go 1.25, Gin, go-exiftool, golang.org/x/image, GORM, MCP go-sdk
-  - ocr (5174): Go 1.25, gosseract (Tesseract), bild, imaging
-  - shared: Go 1.25 shared domain package (exif, ocr)
-  - embeddings-builder: Go 1.25, GORM, godotenv
+  - core (5170): Go 1.26, Gin, GORM (Postgres + SQLite), Google Wire,
+    pgvector, MCP go-sdk — public API gateway
+  - exif (5172): Go 1.26, Gin, go-exiftool, golang.org/x/image, GORM, MCP go-sdk
+  - ocr (5174): Go 1.26, gosseract (Tesseract), bild, imaging
+  - faces (5173): Python 3.11, FastAPI, ONNX Runtime (SCRFD/ArcFace)
+  - websearch (5178): Go 1.26, SearXNG client, MCP go-sdk
+  - assistant (5179): Go 1.26, Gin, GORM, MCP client — AI Assistant (chat,
+    agent loop, MCP tool orchestration; core proxies /api/chat/* to it)
+  - registry (5176): Go 1.26, embedded etcd — service discovery + config KV
+    (every service registers itself and resolves peers through discovery)
+  - shared: Go 1.26 shared domain package (exif, ocr)
+  - embeddings-builder: Go 1.26, GORM, godotenv
   - postgres (5432): external PostgreSQL 17 + pgvector; single shared DB "flashbacks"
   - Host-native dev & tests via Makefile + scripts/dev.sh (no Docker Compose);
     nginx serves the built webapp
 
   ## Project Structure
-  webapp/ (React SPA), backend/{core,exif,ocr,shared},
+  webapp/ (React SPA), backend/{core,exif,ocr,faces,websearch,assistant,registry,shared},
   tools/embeddings-builder, docs/ (architecture, api-contracts, mcp-contracts,
   specs), openspec/, scripts/, tests/
 
   ## Architecture Conventions
-  - Microservices over HTTP REST only; no cross-service DB writes
+  - Microservices over HTTP REST and MCP over HTTP only; no cross-service DB
+    reads or writes
+  - Every service registers itself in the registry; consumers resolve peers
+    through discovery (bootstrap *_SERVICE_URL only as fallback)
   - Clean Architecture in Go: domain -> application -> infrastructure -> interfaces
   - core DI via Google Wire (wire.go + wire_gen.go); after changing the
     graph run `go generate ./...`
@@ -61,7 +70,7 @@ context: |
   - core: internal/interfaces/i18n/locales/en.json + ru.json
 
   ## API Contracts
-  - OpenAPI: docs/api-contracts/{core,exif,ocr}.yaml
+  - OpenAPI: docs/api-contracts/{core,exif,ocr,faces,registry}.yaml
   - MCP tools: docs/mcp-contracts/*.yaml
   - On OpenAPI change: make generate-types -> webapp/src/types/api.ts
 

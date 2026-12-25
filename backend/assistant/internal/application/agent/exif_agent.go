@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flashbacks/core/internal/infrastructure/llm"
+	"assistant/internal/infrastructure/llm"
 )
 
 // ExifAgent is a sub-agent that delegates EXIF metadata operations to the EXIF microservice via MCP.

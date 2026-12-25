@@ -7,9 +7,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
-	"github.com/flashbacks/core/internal/testutil"
+	"assistant/internal/domain"
+	"assistant/internal/infrastructure/llm"
+	"assistant/internal/testutil"
 )
 
 func TestCreateConversation(t *testing.T) {
@@ -388,14 +388,6 @@ func (m *mockChatClient) Chat(ctx context.Context, req llm.ChatRequest) (*llm.Ch
 	return resp, nil
 }
 
-func (m *mockChatClient) Recognize(ctx context.Context, imagePath, systemPrompt, userMessage string) (string, error) {
-	return "", nil
-}
-
-func (m *mockChatClient) ListModels(ctx context.Context) ([]llm.ModelInfo, error) {
-	return nil, nil
-}
-
 func TestSummarizeOlderMessages(t *testing.T) {
 	db, cleanup := testutil.NewTestDB(t)
 	defer cleanup()
@@ -530,46 +522,6 @@ func TestAddMessage_TokenIncrement(t *testing.T) {
 	got, _ = svc.GetConversationByID(context.Background(), conv.ID)
 	if got.TokenCount != 15 {
 		t.Errorf("expected TokenCount=15 after second message, got %d", got.TokenCount)
-	}
-}
-
-func TestResolveModelMaxTokens(t *testing.T) {
-	db, cleanup := testutil.NewTestDB(t)
-	defer cleanup()
-
-	svc := NewConversationService(db)
-
-	// Seed a provider with normalized model rows carrying context lengths.
-	provider := domain.LlmProvider{Name: "ollama", Alias: "ollama_1", ApiUrl: "http://localhost:11434"}
-	if err := db.Create(&provider).Error; err != nil {
-		t.Fatalf("failed to seed provider: %v", err)
-	}
-	db.Create([]domain.LlmProviderModel{
-		{LlmProviderID: provider.ID, ModelID: "llama3:latest", ModelName: "llama3:latest", Size: 4000000000, ContextLength: 8192},
-		{LlmProviderID: provider.ID, ModelID: "mistral:latest", ModelName: "mistral:latest", Size: 3000000000, ContextLength: 32768},
-	})
-
-	// Found model
-	maxTokens := svc.ResolveModelMaxTokens("ollama_1", "llama3:latest")
-	if maxTokens != 8192 {
-		t.Errorf("expected 8192, got %d", maxTokens)
-	}
-
-	maxTokens2 := svc.ResolveModelMaxTokens("ollama_1", "mistral:latest")
-	if maxTokens2 != 32768 {
-		t.Errorf("expected 32768, got %d", maxTokens2)
-	}
-
-	// Unknown model
-	maxTokens3 := svc.ResolveModelMaxTokens("ollama_1", "unknown:model")
-	if maxTokens3 != 0 {
-		t.Errorf("expected 0 for unknown model, got %d", maxTokens3)
-	}
-
-	// Unknown provider
-	maxTokens4 := svc.ResolveModelMaxTokens("nonexistent", "llama3:latest")
-	if maxTokens4 != 0 {
-		t.Errorf("expected 0 for unknown provider, got %d", maxTokens4)
 	}
 }
 

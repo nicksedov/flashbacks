@@ -57,13 +57,9 @@ func InitializeApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	string2 := di.ProvideExifBackupDir(db)
-	exifAgent := di.ProvideExifAgent(appConfig, string2, bootstrap)
-	webSearchAgent := di.ProvideWebSearchAgent(appConfig, bootstrap)
-	flashbacksMCPServer := di.ProvideMCPServer(db, llmFactory, llmOcrService, float64_2, embeddingBackfillManager, exifAgent, webSearchAgent)
-	conversationService := di.ProvideConversationService(db)
-	agentConfig := di.ProvideAgentConfig(appConfig)
-	agent := di.ProvideAgent(conversationService, flashbacksMCPServer, agentConfig)
+	flashbacksMCPServer := di.ProvideMCPServer(db, llmOcrService, float64_2, embeddingBackfillManager)
+	string2 := di.ProvideServiceToken(bootstrap)
+	assistantclientClient := di.ProvideAssistantClient(appConfig, bootstrap, string2)
 	personRepository := di.ProvidePersonRepo(db)
 	faceRepository := di.ProvideFaceRepo(db)
 	catalog := di.ProvidePeopleCatalog(db, personRepository, faceRepository, personReferenceRepository, imageFileRepository)
@@ -101,9 +97,8 @@ func InitializeApp() (*App, error) {
 		GeolocationService:   geolocationService,
 		Nominatim:            nominatimClient,
 		McpServer:            flashbacksMCPServer,
-		Agent:                agent,
-		AgentConfig:          agentConfig,
-		ConversationService:  conversationService,
+		Assistant:            assistantclientClient,
+		ServiceToken:         string2,
 		ExifClient:           exifClient,
 		PeopleCatalog:        catalog,
 		ImageFileRepo:        imageFileRepository,

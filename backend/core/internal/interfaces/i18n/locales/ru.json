@@ -219,7 +219,8 @@
     "invalid_conversation_id": "Неверный ID диалога",
     "content_required": "Содержимое обязательно",
     "llm_no_chat_support": "LLM-провайдер не поддерживает чат/вызов функций",
-    "conversation_deleted": "Диалог удален"
+    "conversation_deleted": "Диалог удален",
+    "assistant_unavailable": "ИИ-помощник временно недоступен. Попробуйте позже."
   },
 
   "description_smart": "Сообщения умного поиска",

@@ -4,9 +4,10 @@ package di
 import (
 	"context"
 	"log"
+	"os"
+	"strings"
 	"time"
 
-	"github.com/flashbacks/core/internal/application/agent"
 	"github.com/flashbacks/core/internal/application/auth"
 	recognition "github.com/flashbacks/core/internal/application/faces"
 	"github.com/flashbacks/core/internal/application/geo"
@@ -16,6 +17,7 @@ import (
 	"github.com/flashbacks/core/internal/application/thumbnail"
 	"github.com/flashbacks/core/internal/domain"
 	"github.com/flashbacks/core/internal/domain/repository"
+	"github.com/flashbacks/core/internal/infrastructure/assistantclient"
 	"github.com/flashbacks/core/internal/infrastructure/cache"
 	"github.com/flashbacks/core/internal/infrastructure/config"
 	"github.com/flashbacks/core/internal/infrastructure/database"
@@ -553,73 +555,49 @@ func ProvideSessionCleanupJob(sessionRepo *auth.SessionRepository) *auth.Session
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Agent providers (EXIF agent, WebSearch agent, MCP server, conversation, AI agent)
+// MCP server and assistant client providers
 // ──────────────────────────────────────────────────────────────────────────────
 
-// AgentSet groups AI agent-related providers.
+// AgentSet groups the MCP server and the assistant proxy providers.
 var AgentSet = wire.NewSet(
-	ProvideExifBackupDir,
-	ProvideExifAgent,
-	ProvideWebSearchAgent,
 	ProvideMCPServer,
-	ProvideConversationService,
-	ProvideAgentConfig,
-	ProvideAgent,
+	ProvideServiceToken,
+	ProvideAssistantClient,
 )
 
-// ProvideExifBackupDir reads the EXIF backup directory from AppSettings.
-func ProvideExifBackupDir(db *gorm.DB) string {
-	var appSettings domain.AppSettings
-	if result := db.First(&appSettings, 1); result.Error == nil && appSettings.ExifBackupDir != "" {
-		return appSettings.ExifBackupDir
-	}
-	return ""
-}
-
-// ProvideExifAgent creates the EXIF sub-agent with discovery-resolved URL.
-func ProvideExifAgent(cfg *config.AppConfig, backupDir string, bootstrap *registrybootstrap.Bootstrap) *agent.ExifAgent {
-	resolver := bootstrap.NewResolver("exif", cfg.ExifServiceURL)
-	return agent.NewExifAgent(resolver.URL(), backupDir)
-}
-
-// ProvideWebSearchAgent creates the WebSearch sub-agent with discovery-resolved URL.
-func ProvideWebSearchAgent(cfg *config.AppConfig, bootstrap *registrybootstrap.Bootstrap) *agent.WebSearchAgent {
-	resolver := bootstrap.NewResolver("websearch", cfg.WebSearchServiceURL)
-	return agent.NewWebSearchAgent(resolver.URL())
-}
-
-// ProvideMCPServer creates the MCP server with all registered tools.
+// ProvideMCPServer creates the MCP server with core's own tools.
 func ProvideMCPServer(
 	db *gorm.DB,
-	llmFactory *helpers.LLMFactory,
 	llmOcrService *imaging.LlmOcrService,
 	maxMegapixels float64,
 	embeddingBackfill *imaging.EmbeddingBackfillManager,
-	exifAgent *agent.ExifAgent,
-	webSearchAgent *agent.WebSearchAgent,
 ) *mcpserver.FlashbacksMCPServer {
-	return mcpserver.NewFlashbacksMCPServer(db, llmFactory, llmOcrService, maxMegapixels, embeddingBackfill, exifAgent, webSearchAgent)
+	return mcpserver.NewFlashbacksMCPServer(db, llmOcrService, maxMegapixels, embeddingBackfill)
 }
 
-// ProvideConversationService creates the conversation persistence service.
-func ProvideConversationService(db *gorm.DB) *agent.ConversationService {
-	return agent.NewConversationService(db)
+// ProvideServiceToken reads the inter-service token (SERVICE_TOKEN env override
+// first, then the registry secret service_token). A missing token disables the
+// internal service routes, which fail closed.
+func ProvideServiceToken(bootstrap *registrybootstrap.Bootstrap) string {
+	if token := strings.TrimSpace(os.Getenv("SERVICE_TOKEN")); token != "" {
+		return token
+	}
+	if bootstrap.Enabled() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if secret, ok := bootstrap.Secret(ctx, "core", "service_token"); ok {
+			return secret
+		}
+	}
+	log.Printf("service token is not configured: internal service API is disabled")
+	return ""
 }
 
-// ProvideAgentConfig creates the agent configuration.
-func ProvideAgentConfig(cfg *config.AppConfig) agent.AgentConfig {
-	agCfg := agent.DefaultAgentConfig()
-	agCfg.MaxConversationTokens = cfg.AgentMaxConversationTokens
-	return agCfg
-}
-
-// ProvideAgent creates the AI agent.
-func ProvideAgent(
-	convService *agent.ConversationService,
-	mcpSrv *mcpserver.FlashbacksMCPServer,
-	agCfg agent.AgentConfig,
-) *agent.Agent {
-	return agent.NewAgent(convService, mcpSrv, agCfg)
+// ProvideAssistantClient creates the assistant client with a discovery-resolved
+// endpoint and the inter-service token.
+func ProvideAssistantClient(cfg *config.AppConfig, bootstrap *registrybootstrap.Bootstrap, serviceToken string) *assistantclient.Client {
+	resolver := bootstrap.NewResolver("assistant", cfg.AssistantServiceURL)
+	return assistantclient.NewClient(resolver.URL, serviceToken)
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

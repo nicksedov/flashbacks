@@ -117,3 +117,47 @@ func TestResolverResyncsAfterWatchReconnect(t *testing.T) {
 	}
 	t.Fatalf("resolver URL = %q after %d watch streams, want discovered peer", resolver.URL(), watchCalls.Load())
 }
+
+// TestAssistantResolverUsesRegistryAddress verifies core resolves the assistant
+// from its registry registration instead of the static bootstrap address.
+func TestAssistantResolverUsesRegistryAddress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/registry/v1/services/assistant" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"instances": []map[string]any{
+				{"id": "assistant-1", "host": "flashbacks-assistant-staging", "port": 5179},
+			},
+		})
+	}))
+	defer server.Close()
+
+	t.Setenv("REGISTRY_URL", server.URL)
+	t.Setenv("SERVICE_ID", "core-test")
+
+	bootstrap := FromEnv("core")
+	defer bootstrap.Close()
+
+	resolver := bootstrap.NewResolver("assistant", "http://localhost:5179")
+	if got, want := resolver.URL(), "http://flashbacks-assistant-staging:5179"; got != want {
+		t.Fatalf("resolver URL = %q, want discovered assistant %q", got, want)
+	}
+}
+
+// TestAssistantResolverFallsBackToBootstrap verifies a registry outage keeps
+// core pointed at its bootstrap assistant address instead of failing startup.
+func TestAssistantResolverFallsBackToBootstrap(t *testing.T) {
+	t.Setenv("REGISTRY_URL", "http://127.0.0.1:1")
+	t.Setenv("SERVICE_ID", "core-test")
+
+	bootstrap := FromEnv("core")
+	defer bootstrap.Close()
+
+	resolver := bootstrap.NewResolver("assistant", "http://localhost:5179")
+	if got, want := resolver.URL(), "http://localhost:5179"; got != want {
+		t.Fatalf("resolver URL = %q, want bootstrap fallback %q", got, want)
+	}
+}

@@ -1699,7 +1699,7 @@ scopes:
         - vitest::webapp/src/components/gallery/UnifiedLightbox.test.tsx::UnifiedLightbox chat result preview > returning from a preview restores the pending enhancement comparison
     ai-chat-image-navigation.search-excludes-conversation-image:
       evidence:
-        - go::./internal/application/agent::TestAgent_MultipleToolCalls
+        - goassistant::./internal/application/agent::TestAgent_MultipleToolCalls
     ai-chat-image-navigation.overflow-expands-results:
       evidence:
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > reveals the remaining result thumbnails when the +N control is activated
@@ -1708,10 +1708,10 @@ scopes:
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel result overflow expansion > collapses back to the first eight thumbnails when the expanded control is activated
     ai-chat-image-navigation.history-merges-tool-results:
       evidence:
-        - go::./internal/application/agent::TestMergeToolResults_MergesByID
-        - go::./internal/application/agent::TestMergeToolResults_LegacyPositionalFallback
-        - go::./internal/application/agent::TestMergeToolResults_KeepsUnmatchedToolRows
-        - go::./internal/application/agent::TestMergeToolResults_StoredShapeRoundTripsToDTO
+        - goassistant::./internal/application/agent::TestMergeToolResults_MergesByID
+        - goassistant::./internal/application/agent::TestMergeToolResults_LegacyPositionalFallback
+        - goassistant::./internal/application/agent::TestMergeToolResults_KeepsUnmatchedToolRows
+        - goassistant::./internal/application/agent::TestMergeToolResults_StoredShapeRoundTripsToDTO
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > renders tool summaries and thumbnails for a merged history message
     ai-chat-image-navigation.empty-assistant-bubble-hidden:
       evidence:
@@ -1719,3 +1719,73 @@ scopes:
     ai-chat-image-navigation.thumbnails-for-resolvable-files:
       evidence:
         - vitest::webapp/src/components/gallery/lightbox/ChatPanel.test.tsx::ChatPanel reloaded history rendering > drops thumbnails whose file no longer resolves to a thumbnail
+
+    ai-assistant-service.conversations-owned-by-assistant:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestCreateConversationPersistsRow
+    ai-assistant-service.core-stops-touching-conversations:
+      evidence:
+        - go::./internal/infrastructure/database::TestCoreMigrationsExcludeConversationTables
+    ai-assistant-service.chat-sse-relayed-through-core:
+      evidence:
+        - go::./internal/interfaces/handler::TestChatProxyRelaysSSEEvents
+    ai-assistant-service.chat-dto-fields-unchanged:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestListConversationsReturnsCamelCaseFields
+    ai-assistant-service.existing-history-still-renders:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestGetMessagesMergesStoredToolResults
+    ai-assistant-service.assistant-registers-in-registry:
+      evidence:
+        - goassistant::./internal/infrastructure/registrybootstrap::TestRegisterAdvertisesInstance
+    ai-assistant-service.assistant-registration-heartbeat:
+      evidence:
+        - goassistant::./internal/infrastructure/registrybootstrap::TestRegisterStartsHeartbeat
+    ai-assistant-service.core-proxies-to-discovered-assistant:
+      evidence:
+        - go::./internal/infrastructure/registrybootstrap::TestAssistantResolverUsesRegistryAddress
+    ai-assistant-service.core-bootstrap-fallback:
+      evidence:
+        - go::./internal/infrastructure/registrybootstrap::TestAssistantResolverFallsBackToBootstrap
+    ai-assistant-service.assistant-uses-discovered-peer:
+      evidence:
+        - goassistant::./internal/infrastructure/mcpclient::TestExifToolUsesDiscoveredPeer
+    ai-assistant-service.tool-image-context-per-request:
+      evidence:
+        - go::./internal/infrastructure/mcpserver::TestConcurrentToolCallsUseOwnImagePath
+    ai-assistant-service.chat-config-from-core:
+      evidence:
+        - goassistant::./internal/application/agent::TestAgentUsesCoreChatConfig
+    ai-assistant-service.internal-endpoint-rejects-missing-token:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestChatAPIRejectsMissingServiceToken
+    ai-assistant-service.assistant-down-returns-503:
+      evidence:
+        - go::./internal/interfaces/handler::TestChatProxyReturns503WhenAssistantDown
+    ai-assistant-service.health-ready:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestHealthReportsReady
+    ai-assistant-service.health-database-unavailable:
+      evidence:
+        - goassistant::./internal/interfaces/handler::TestHealthFailsWhenDatabaseUnavailable
+    service-deployment.workflow-registry-step:
+      evidence:
+        - pytest::tests/deploy/test_service_deployment.py::test_workflow_states_registry_contract
+    service-deployment.workflow-surface-list-complete:
+      evidence:
+        - pytest::tests/deploy/test_service_deployment.py::test_workflow_lists_every_new_service_surface
+    service-deployment.new-service-registers:
+      evidence:
+        - goassistant::./internal/infrastructure/registrybootstrap::TestRegisterAdvertisesInstance
+    service-deployment.consumer-resolves-new-service:
+      evidence:
+        - go::./internal/infrastructure/registrybootstrap::TestAssistantResolverUsesRegistryAddress
+    service-deployment.local-dev-manages-assistant:
+      evidence:
+        - pytest::tests/deploy/test_service_deployment.py::test_dev_stack_manages_assistant
+    service-deployment.make-targets-for-assistant:
+      evidence:
+        - pytest::tests/deploy/test_service_deployment.py::test_make_has_assistant_targets
+    service-deployment.assistant-image-healthcheck:
+      evidence:
+        - pytest::tests/deploy/test_service_deployment.py::test_assistant_image_healthcheck_and_user

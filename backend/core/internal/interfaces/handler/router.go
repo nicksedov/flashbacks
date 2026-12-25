@@ -29,6 +29,17 @@ func (s *Server) SetupRouter(authMiddleware *middleware.AuthMiddleware, csrfProt
 	// CSRF protection
 	r.Use(csrfProtection.Middleware())
 
+	// Internal service API (called by the AI assistant). Authenticated with the
+	// inter-service token, never with a user session.
+	internal := r.Group("/internal/v1")
+	internal.Use(s.requireServiceToken())
+	{
+		internal.GET("/llm/chat", s.handleInternalChatConfig)
+		if s.mcpServer != nil {
+			internal.POST("/mcp", gin.WrapH(s.mcpServer.HTTPHandler()))
+		}
+	}
+
 	// Public auth routes
 	api := r.Group("/api")
 	{
@@ -171,12 +182,13 @@ func (s *Server) SetupRouter(authMiddleware *middleware.AuthMiddleware, csrfProt
 			protected.POST("/embedding/start", s.handleEmbeddingStart)
 			protected.POST("/embedding/stop", s.handleEmbeddingStop)
 
-			// Chat / Agent endpoints
-			protected.POST("/chat/conversations", s.handleCreateConversation)
-			protected.GET("/chat/conversations", s.handleListConversations)
-			protected.DELETE("/chat/conversations/:id", s.handleDeleteConversation)
-			protected.POST("/chat/conversations/:id/messages", s.handleSendMessage)
-			protected.GET("/chat/conversations/:id/messages", s.handleGetMessages)
+			// Chat / Agent endpoints — proxied to the assistant service.
+			// The paths, payloads and SSE events are the public contract.
+			protected.POST("/chat/conversations", s.proxyChat)
+			protected.GET("/chat/conversations", s.proxyChat)
+			protected.DELETE("/chat/conversations/:id", s.proxyChat)
+			protected.POST("/chat/conversations/:id/messages", s.proxyChat)
+			protected.GET("/chat/conversations/:id/messages", s.proxyChat)
 
 			// MCP endpoint
 			if s.mcpServer != nil {

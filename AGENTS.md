@@ -1,7 +1,11 @@
 # Flashbacks — Agent Context
 
-> **Project:** Flashbacks - Microservice-based duplicate image finder
-> **Architecture:** Microservices (webapp, core, exif, ocr)
+> **Project:** Flashbacks — self-hosted photo library platform: duplicate
+> detection, AI tagging and semantic search, OCR, EXIF/GPS editing, face
+> recognition, web search and a conversational AI assistant, exposed through a
+> React webapp and a microservice backend
+> **Architecture:** Microservices (webapp, core, exif, ocr, faces, websearch,
+> assistant, registry)
 > **See:** [README.md](README.md) for project overview
 
 ## Task Mode — SDD or Direct
@@ -29,9 +33,13 @@ or done directly.
 flashbacks/
 ├── webapp/            # React 19 SPA frontend
 ├── backend/           # Backend microservices
-│   ├── core/          # Core Go API service
+│   ├── core/          # Core Go API service (public API gateway)
 │   ├── exif/          # EXIF metadata service
-│   └── ocr/           # OCR text detection service
+│   ├── ocr/           # OCR text detection service
+│   ├── faces/         # Face recognition service (Python/FastAPI)
+│   ├── websearch/     # Web search MCP service (SearXNG)
+│   ├── assistant/     # AI Assistant service (chat, agent, MCP orchestration)
+│   └── registry/      # Service discovery + configuration KV store
 ├── tools/             # Utilities (embeddings-builder)
 ├── docs/              # Shared documentation & API contracts
 ├── scripts/           # Host-native dev/test scripts (dev.sh, bootstrap.sh)

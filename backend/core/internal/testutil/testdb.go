@@ -54,8 +54,6 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&domain.EmbeddingSettings{},
 		&domain.OcrLlmRecognition{},
 		&domain.ImageTag{},
-		&domain.Conversation{},
-		&domain.ConversationMessage{},
 		&domain.LlmProviderModel{},
 		&domain.LlmModelCapability{},
 		&domain.LlmModelModality{},

@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 
-	"github.com/flashbacks/core/internal/domain"
-	"github.com/flashbacks/core/internal/infrastructure/llm"
+	"assistant/internal/domain"
+	"assistant/internal/infrastructure/llm"
 )
 
 // AgentConfig holds agent configuration.
@@ -78,15 +78,30 @@ type ToolExecutionResult struct {
 }
 
 // ToolProvider supplies tool definitions and execution to the agent.
-// Implemented by mcpserver.FlashbacksMCPServer.
+// Implemented by mcpclient.ToolProvider, which calls the core, exif and
+// websearch MCP endpoints.
 type ToolProvider interface {
 	ToolDefinitions() []llm.ToolDefinition
 	ExecuteTool(ctx context.Context, name string, arguments json.RawMessage) (ToolExecutionResult, error)
-	// SetCurrentImagePath binds the image the conversation refers to so
-	// search tools can exclude it from their results (e.g. the semantic
-	// search used for "find similar images" must not return the source
-	// photo itself). An empty path clears the binding.
-	SetCurrentImagePath(imagePath string)
+}
+
+// conversationImageKey carries the conversation's image path in the context of
+// a tool call, so the tool provider can send it with the request. The binding is
+// per call, never process-wide: concurrent conversations must not see each
+// other's image.
+type conversationImageKey struct{}
+
+// WithConversationImagePath binds the conversation's image path to ctx so the
+// tool provider excludes that image from search results (the source photo is
+// never a "similar" match).
+func WithConversationImagePath(ctx context.Context, imagePath string) context.Context {
+	return context.WithValue(ctx, conversationImageKey{}, imagePath)
+}
+
+// ConversationImagePath returns the image path bound to ctx, or "" when unset.
+func ConversationImagePath(ctx context.Context) string {
+	path, _ := ctx.Value(conversationImageKey{}).(string)
+	return path
 }
 
 // Agent orchestrates conversational AI with MCP tool invocations.
@@ -195,7 +210,7 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				TokenCount: estimateTokens(resp.Message.Content),
 			}
 			if err := a.conversationService.AddMessage(ctx, convID, assistantMsg); err != nil {
-				log.Printf("Failed to save assistant message: %v", err)
+				slog.Warn("failed to save assistant message", "error", err)
 			}
 
 			if eventHandler != nil {
@@ -231,9 +246,10 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 		}
 
 		// Tool use: execute each tool and continue the loop.
-		// Bind the conversation's image so search tools can exclude it
-		// from their results (the source photo is never a "similar" match).
-		a.toolProvider.SetCurrentImagePath(conv.ImagePath)
+		// Bind the conversation's image to the tool call context so search
+		// tools can exclude it from their results (the source photo is never
+		// a "similar" match); the binding is per call, not process-wide.
+		toolCtx := WithConversationImagePath(ctx, conv.ImagePath)
 
 		// Execute each tool call once; the structured image paths and
 		// result text are folded into the stored ToolCallsJSON (additive
@@ -249,7 +265,7 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				})
 			}
 
-			execResult, execErr := a.toolProvider.ExecuteTool(ctx, tc.Name, tc.Arguments)
+			execResult, execErr := a.toolProvider.ExecuteTool(toolCtx, tc.Name, tc.Arguments)
 
 			result := execResult.Output
 			if execErr != nil {
@@ -291,7 +307,7 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 			TokenCount:    estimateTokens(resp.Message.Content),
 		}
 		if err := a.conversationService.AddMessage(ctx, convID, assistantMsg); err != nil {
-			log.Printf("Failed to save assistant tool_call message: %v", err)
+			slog.Warn("failed to save assistant tool_call message", "error", err)
 		}
 		fullMessages = append(fullMessages, llm.ChatMessage{
 			Role:      "assistant",
@@ -308,7 +324,7 @@ func (a *Agent) ProcessMessage(ctx context.Context, convID uint, userMessage str
 				TokenCount: estimateTokens(tc.Result),
 			}
 			if err := a.conversationService.AddMessage(ctx, convID, toolResultMsg); err != nil {
-				log.Printf("Failed to save tool result: %v", err)
+				slog.Warn("failed to save tool result", "error", err)
 			}
 
 			// Add tool result to fullMessages for the next LLM call
@@ -384,14 +400,14 @@ func (a *Agent) buildToolList() string {
 func (a *Agent) maybeSummarize(ctx context.Context, convID uint, chatClient llm.ChatClient) {
 	tokenCount, err := a.conversationService.CountTokens(ctx, convID)
 	if err != nil {
-		log.Printf("Failed to count tokens for conversation %d: %v", convID, err)
+		slog.Warn("failed to count tokens for conversation", "conversation", convID, "error", err)
 		return
 	}
 
 	if tokenCount > a.config.MaxTokens {
-		log.Printf("Conversation %d has %d tokens (threshold %d), summarizing...", convID, tokenCount, a.config.MaxTokens)
+		slog.Info("summarizing conversation", "conversation", convID, "tokens", tokenCount, "threshold", a.config.MaxTokens)
 		if err := a.conversationService.SummarizeOlderMessages(ctx, convID, 6, chatClient); err != nil {
-			log.Printf("Failed to summarize conversation %d: %v", convID, err)
+			slog.Warn("failed to summarize conversation", "conversation", convID, "error", err)
 		}
 	}
 }

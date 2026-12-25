@@ -76,3 +76,95 @@ def test_faces_image_healthcheck_and_user() -> None:
         "the faces image must run as a non-root user"
     )
     assert re.search(r"\b(useradd|adduser)\b", dockerfile), "the image must create the runtime user"
+
+
+def _deploy_section() -> str:
+    """Return the §6.4 new-microservice section of the SDD workflow."""
+    workflow = _read(WORKFLOW)
+    return workflow.split("### 6.4", 1)[1].split("## 7.", 1)[0]
+
+
+def test_workflow_states_registry_contract() -> None:
+    section = _deploy_section()
+
+    for token in (
+        "REGISTRY_URL",
+        "REGISTRY_TOKEN",
+        "SERVICE_NAME",
+        "SERVICE_ID",
+        "SERVICE_HOST",
+        "SERVICE_VERSION",
+    ):
+        assert token in section, f"§6.4 must name the registry bootstrap variable {token}"
+    assert "NewResolver" in section, "§6.4 must require discovery-based consumer wiring"
+    assert "depends_on" in section and "service_healthy" in section, (
+        "§6.4 must require the consumer to wait for the peer to register"
+    )
+    assert "bootstrap" in section.lower(), "§6.4 must describe the bootstrap fallback"
+    assert "heartbeat" in section.lower() or "lease" in section.lower(), (
+        "§6.4 must require a kept-alive registration lease"
+    )
+
+
+def test_workflow_lists_every_new_service_surface() -> None:
+    section = _deploy_section()
+
+    for surface in (
+        "x-registry-client",
+        "depends_on: condition: service_healthy",
+        "NewResolver",
+        "go mod download",
+        "flashbacks-staging.seed.env",
+        "flashbacks-production.seed.env",
+        "test-all",
+        "lint-all",
+        "docs/architecture.md",
+        "openspec/config.yaml",
+        "AGENTS.md",
+    ):
+        assert surface in section, f"the §6.4 checklist must name {surface}"
+
+
+def test_dev_stack_manages_assistant() -> None:
+    dev = _read("scripts/dev.sh")
+
+    services_line = next((line for line in dev.splitlines() if line.startswith("ALL_SERVICES=")), "")
+    assert "assistant" in services_line, "ALL_SERVICES must include assistant"
+    assert re.search(r"^\s*assistant\)", dev, re.MULTILINE), "dev.sh must have an assistant case branch"
+    assert "ASSISTANT_SERVICE_URL" in dev, "dev.sh must default the assistant peer URL"
+
+    example = _read(".env.example")
+    assert "ASSISTANT_SERVICE_URL" in example, ".env.example must document ASSISTANT_SERVICE_URL"
+    assert "ASSISTANT_PORT" in example, ".env.example must document ASSISTANT_PORT"
+
+
+def test_make_has_assistant_targets() -> None:
+    makefile = _read("Makefile")
+
+    for target in ("build-assistant", "test-assistant", "lint-assistant", "run-assistant", "dev-assistant"):
+        assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE), (
+            f"Makefile must define the {target} target"
+        )
+
+    build_recipe = makefile.split("\nbuild:", 1)[1].split("\n\n", 1)[0]
+    assert "assistant" in build_recipe, "the aggregate build target must include the assistant"
+
+    test_go_recipe = makefile.split("\ntest-go:", 1)[1].split("\n\n", 1)[0]
+    assert "test-assistant" in test_go_recipe, "test-go must run the assistant tests"
+
+    lint_all_recipe = makefile.split("\nlint-all:", 1)[1].split("\n\n", 1)[0]
+    assert "lint-assistant" in lint_all_recipe, "lint-all must lint the assistant"
+
+
+def test_assistant_image_healthcheck_and_user() -> None:
+    dockerfile = _read("backend/Dockerfile")
+
+    assert "AS assistant" in dockerfile, "backend/Dockerfile must declare an assistant runtime stage"
+    stage = dockerfile.split("AS assistant", 1)[1].split("\nFROM ", 1)[0]
+
+    assert "HEALTHCHECK" in stage, "the assistant image must declare a HEALTHCHECK"
+    assert "/health" in stage, "the healthcheck must probe /health"
+    assert re.search(r"^USER\s+(?!root\b)\S+", stage, re.MULTILINE), (
+        "the assistant image must run as a non-root user"
+    )
+    assert re.search(r"\b(useradd|adduser)\b", stage), "the image must create the runtime user"

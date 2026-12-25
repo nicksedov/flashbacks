@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flashbacks/core/internal/application/agent"
 	recognition "github.com/flashbacks/core/internal/application/faces"
 	"github.com/flashbacks/core/internal/application/geo"
 	"github.com/flashbacks/core/internal/application/imaging"
@@ -13,6 +12,7 @@ import (
 	"github.com/flashbacks/core/internal/application/people"
 	"github.com/flashbacks/core/internal/application/thumbnail"
 	"github.com/flashbacks/core/internal/domain/repository"
+	"github.com/flashbacks/core/internal/infrastructure/assistantclient"
 	"github.com/flashbacks/core/internal/infrastructure/config"
 	"github.com/flashbacks/core/internal/infrastructure/geocoder"
 	"github.com/flashbacks/core/internal/infrastructure/mcpserver"
@@ -54,9 +54,8 @@ type ServerDeps struct {
 	GeolocationService   *geocoder.GeolocationService
 	Nominatim            *geocoder.NominatimClient
 	McpServer            *mcpserver.FlashbacksMCPServer
-	Agent                *agent.Agent
-	AgentConfig          agent.AgentConfig
-	ConversationService  *agent.ConversationService
+	Assistant            *assistantclient.Client
+	ServiceToken         string
 	ExifClient           imaging.ExifClient
 	PeopleCatalog        *people.Catalog
 
@@ -101,9 +100,8 @@ type Server struct {
 	geolocationService   *geocoder.GeolocationService
 	nominatim            *geocoder.NominatimClient
 	mcpServer            *mcpserver.FlashbacksMCPServer
-	agent                *agent.Agent
-	agentConfig          agent.AgentConfig
-	conversationService  *agent.ConversationService
+	assistant            *assistantclient.Client
+	serviceToken         string
 	exifClient           imaging.ExifClient
 	peopleCatalog        *people.Catalog
 
@@ -150,9 +148,8 @@ func NewServer(deps ServerDeps) *Server {
 		geolocationService:   deps.GeolocationService,
 		nominatim:            deps.Nominatim,
 		mcpServer:            deps.McpServer,
-		agent:                deps.Agent,
-		agentConfig:          deps.AgentConfig,
-		conversationService:  deps.ConversationService,
+		assistant:            deps.Assistant,
+		serviceToken:         deps.ServiceToken,
 		exifClient:           deps.ExifClient,
 		peopleCatalog:        deps.PeopleCatalog,
 		imageFileRepo:        deps.ImageFileRepo,

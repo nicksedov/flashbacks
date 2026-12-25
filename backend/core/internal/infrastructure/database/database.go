@@ -13,6 +13,40 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// migrationModels is the set of tables core owns and auto-migrates at startup.
+// image_metadata and geolocation_caches belong to the exif service; the
+// conversation tables belong to the assistant service.
+var migrationModels = []any{
+	&domain.ImageFile{},
+	&domain.GalleryFolder{},
+	&domain.AppSettings{},
+	&domain.User{},
+	&domain.UserSettings{},
+	&domain.Session{},
+	&domain.AuditLog{},
+	&domain.OcrClassification{},
+	&domain.OcrBoundingBox{},
+	&domain.LlmProvider{},
+	&domain.LlmInstrumentSettings{},
+	&domain.Schedule{},
+	&domain.EmbeddingSettings{},
+	&domain.OcrLlmRecognition{},
+	&domain.ImageTag{},
+	&domain.LlmProviderModel{},
+	&domain.LlmModelCapability{},
+	&domain.LlmModelModality{},
+	&domain.TagEmbedding{},
+	&domain.EmbeddingSetupHash{},
+	&domain.ImageProcessingError{},
+	&domain.SyncHistory{},
+	&domain.TrashItem{},
+	&domain.Person{},
+	&domain.PersonReference{},
+	&domain.Face{},
+	&domain.FaceEmbedding{},
+	&domain.FaceRun{},
+}
+
 // InitDatabase initializes the database connection and runs migrations.
 func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 	dsn := fmt.Sprintf(
@@ -48,39 +82,7 @@ func InitDatabase(cfg *config.AppConfig) (*gorm.DB, error) {
 	}
 
 	// Run AutoMigrate
-	// Note: image_metadata and geolocation_caches are owned by the exif service.
-	if err := db.AutoMigrate(
-		&domain.ImageFile{},
-		&domain.GalleryFolder{},
-		&domain.AppSettings{},
-		&domain.User{},
-		&domain.UserSettings{},
-		&domain.Session{},
-		&domain.AuditLog{},
-		&domain.OcrClassification{},
-		&domain.OcrBoundingBox{},
-		&domain.LlmProvider{},
-		&domain.LlmInstrumentSettings{},
-		&domain.Schedule{},
-		&domain.EmbeddingSettings{},
-		&domain.OcrLlmRecognition{},
-		&domain.ImageTag{},
-		&domain.LlmProviderModel{},
-		&domain.LlmModelCapability{},
-		&domain.LlmModelModality{},
-		&domain.Conversation{},
-		&domain.ConversationMessage{},
-		&domain.TagEmbedding{},
-		&domain.EmbeddingSetupHash{},
-		&domain.ImageProcessingError{},
-		&domain.SyncHistory{},
-		&domain.TrashItem{},
-		&domain.Person{},
-		&domain.PersonReference{},
-		&domain.Face{},
-		&domain.FaceEmbedding{},
-		&domain.FaceRun{},
-	); err != nil {
+	if err := db.AutoMigrate(migrationModels...); err != nil {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}
 

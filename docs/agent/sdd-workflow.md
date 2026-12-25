@@ -277,6 +277,16 @@ Per project rules, every change also carries its service checks: Go
 generate-types` when an OpenAPI contract changed. `openspec/config.yaml`
 `operations.apply.guidance` adds the advisory equivalents of the same rules.
 
+**golangci-lint gate (every Go module the change touches).** For each changed
+module under `backend/` or `tools/`, run `golangci-lint run ./...` from the
+module directory (install with `go install
+github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest` when missing)
+and fix every reported issue in the code; a suppression is allowed only for a
+provably wrong report and must use a targeted `//nolint:<linter>` comment
+carrying the reason. Re-run until clean — an unclean gate blocks declaring the
+implementation complete, exactly like a failing test. Report the command and
+its result in the apply summary.
+
 ### 6.2 Evidence execution gate — before declaring implementation complete
 
 **Every scenario in the change's `spec.md` MUST have its EVIDENCE executed through
@@ -628,6 +638,9 @@ A change is done only when all of the following hold:
 - [ ] New/changed EVIDENCE survived the mutation check (fails when reverted, passes when restored).
 - [ ] Validate stage (§7) run on the final diff with verdict **PASS** and no open blocking finding.
 - [ ] All tasks are `- [x]`; service tests and linters are green.
+- [ ] `golangci-lint run ./...` is clean for every Go module the change
+      touches (§6.1): all reported issues fixed, or suppressed only with a
+      reasoned `//nolint:<linter>` comment.
 - [ ] Deployment assets updated for every new or changed microservice (§6.4):
       staging + production deploy skills and seeds, registry self-registration
       (`SERVICE_*` + lease) and discovery-based consumer wiring, image
@@ -684,6 +697,7 @@ node_modules/.bin/focused-spec instructions --protocol 1 --topic runners --json
 openspec instructions apply --change "<name>" --json
 npx --no-install focused-spec validate --scope <name>
 focused-spec run --scope <name>
+cd backend/<svc> && golangci-lint run ./...   # per touched Go module (§6.1)
 
 # validate (read-only review of the diff, §7)
 git diff --stat origin/main...HEAD

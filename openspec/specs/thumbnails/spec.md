@@ -50,19 +50,16 @@ shorter side receives the extra margin needed to make the result square. The
 square SHALL be shifted inward to stay inside the image bounds and only shrunk
 when the image itself is smaller than the square.
 
-<!-- focused-spec:id=thumbnails.face-crop-square -->
 #### Scenario: Square crop is centered on the face with 35% padding
 
 - **WHEN** a face box of 100×100 px at (200, 150) on a 1000×800 image is cropped
 - **THEN** the crop is a 135×135 px square centered on the face box at (250, 200)
 
-<!-- focused-spec:id=thumbnails.face-crop-overhangs-edge -->
 #### Scenario: A crop near an edge shifts inside the image
 
 - **WHEN** the computed square overhangs an image edge
 - **THEN** the square is shifted inward so the crop stays 1:1 and inside the image
 
-<!-- focused-spec:id=thumbnails.face-crop-non-square-box -->
 #### Scenario: A non-square face box is padded to a square
 
 - **WHEN** a face box is 80 px wide and 120 px tall
@@ -75,7 +72,6 @@ apply the image's EXIF Orientation before cropping and SHALL map the box through
 the same orientation transform the People lightbox uses, so the crop depicts the
 upright face the user sees.
 
-<!-- focused-spec:id=thumbnails.face-crop-orientation -->
 #### Scenario: Orientation 6 crop follows the rotated face
 
 - **WHEN** a face box is stored on an image with EXIF Orientation 6 and the face thumbnail is requested
@@ -87,13 +83,11 @@ Face thumbnails SHALL be cached separately from the shared photo thumbnail cache
 with an entry keyed by the face and the crop parameters, so a face crop never
 collides with or is replaced by the full-photo thumbnail of the same image.
 
-<!-- focused-spec:id=thumbnails.face-cache-separate -->
 #### Scenario: Two faces of one photo get separate crops
 
 - **WHEN** face thumbnails are requested for two different faces on the same photo
 - **THEN** each face receives its own cached crop instead of a shared full-photo thumbnail
 
-<!-- focused-spec:id=thumbnails.face-cache-reused -->
 #### Scenario: Cached face thumbnail is reused
 
 - **WHEN** the same face thumbnail is requested again while the cache is enabled
@@ -106,13 +100,11 @@ collides with or is replaced by the full-photo thumbnail of the same image.
 SHALL answer 400 when `faceId` is missing or not a number, and 404 when no face
 has that id.
 
-<!-- focused-spec:id=thumbnails.face-thumbnail-endpoint -->
 #### Scenario: Face thumbnail is returned as a data URL
 
 - **WHEN** a client requests `/api/face-thumbnail?faceId=42` for an existing face
 - **THEN** the response is `200` with a non-empty `thumbnail` data URL showing the square crop around face 42
 
-<!-- focused-spec:id=thumbnails.face-thumbnail-unknown -->
 #### Scenario: Unknown face answers 404
 
 - **WHEN** a client requests `/api/face-thumbnail?faceId=999999` and no such face exists

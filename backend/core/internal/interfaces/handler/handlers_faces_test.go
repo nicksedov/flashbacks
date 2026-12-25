@@ -375,6 +375,9 @@ func TestHandleFacesStart_JobStarted(t *testing.T) {
 	var status dto.FaceStatusResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &status))
 	require.True(t, status.Running)
+	// The default schedule is armed (weekdays selected), so a running job maps
+	// the next window opening through to the response.
+	require.NotNil(t, status.NextRunAt, "a running job on an armed schedule must report nextRunAt")
 }
 
 // countingPersonRepo counts FindByID calls so a test can assert the

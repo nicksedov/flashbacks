@@ -2564,6 +2564,11 @@ export interface components {
             schedule?: string;
             /** @description Whether the current local time falls on a selected weekday and inside the configured window. When false the job is waiting for the next window instead of scanning. */
             windowOpen?: boolean;
+            /**
+             * Format: date-time
+             * @description Next window opening on a selected weekday (RFC 3339 in the schedule's timezone); omitted when tagging is disabled, selects no weekday, or the scan loop is stopped.
+             */
+            nextRunAt?: string;
             scanned?: number;
             remaining?: number;
             total?: number;
@@ -2574,6 +2579,15 @@ export interface components {
             running?: boolean;
             processed?: number;
             total?: number;
+            /** @description Whether the current local time falls on a selected weekday and inside the configured window. When false the running job waits for the next window instead of scanning. */
+            windowOpen?: boolean;
+            /**
+             * Format: date-time
+             * @description Next window opening on a selected weekday (RFC 3339); omitted when the job is stopped or its schedule selects no weekday.
+             */
+            nextRunAt?: string;
+            /** @description Last error the recognition job recorded. */
+            lastError?: string;
         };
         MessageResponse: {
             /** @description Localized success message. */

@@ -703,16 +703,19 @@ export const translationsRu = {
 
   // AI Assistant
 
+  // Periodic background jobs (shared status vocabulary)
+  "periodicJob.running": "Работает",
+  "periodicJob.paused": "Приостановлено",
+  "periodicJob.waiting": "Ожидает",
+  "periodicJob.stopped": "Остановлено",
+  "periodicJob.nextRun": "Следующий запуск",
+
   // Tag Scan
   "tagScan.title": "Автоматическое тегирование изображений",
   "tagScan.description": "Автоматическое сканирование изображений галереи и создание ИИ-тегов в фоновом режиме",
   "tagScan.enabled": "Включить автоматическое тегирование",
   "tagScan.scheduleHint": "Автоматическое тегирование выполняется в выбранные дни внутри заданного интервала. Снимите все галочки, чтобы отключить.",
   "tagScan.status": "Статус",
-  "tagScan.running": "Работает",
-  "tagScan.paused": "Приостановлено",
-  "tagScan.waiting": "Ожидает",
-  "tagScan.stopped": "Остановлено",
   "tagScan.currentImage": "Текущее изображение",
   "tagScan.lastError": "Последняя ошибка",
   "tagScan.pause": "Приостановить",

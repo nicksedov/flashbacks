@@ -1,6 +1,6 @@
 import type { LlmInstrumentType, LlmModelDTO, LlmProviderType, LlmSettingsResponse } from "@/types"
 import type { TranslationKey } from "@/i18n"
-import type { TagScanState } from "@/lib/tag-scan-status"
+import type { PeriodicJobState } from "@/lib/periodic-job-status"
 
 export const PROVIDER_LABELS: Record<LlmProviderType, string> = {
   ollama: "Ollama",
@@ -39,14 +39,15 @@ export const EMPTY_SETTINGS: LlmSettingsResponse = {
   providers: [],
 }
 
-export const TAG_SCAN_STATE_LABELS: Record<TagScanState, TranslationKey> = {
-  running: "tagScan.running",
-  paused: "tagScan.paused",
-  waiting: "tagScan.waiting",
-  stopped: "tagScan.stopped",
+/** Shared status-badge vocabulary of the periodic background-task cards. */
+export const PERIODIC_JOB_STATE_LABELS: Record<PeriodicJobState, TranslationKey> = {
+  running: "periodicJob.running",
+  paused: "periodicJob.paused",
+  waiting: "periodicJob.waiting",
+  stopped: "periodicJob.stopped",
 }
 
-export const TAG_SCAN_STATE_CLASSES: Record<TagScanState, string> = {
+export const PERIODIC_JOB_STATE_CLASSES: Record<PeriodicJobState, string> = {
   running: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
   paused: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200",
   waiting: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",

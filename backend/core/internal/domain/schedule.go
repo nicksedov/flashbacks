@@ -139,6 +139,17 @@ func (s Schedule) NextWindowOpenAt(now time.Time) time.Time {
 	return s.nextOpeningAt(now)
 }
 
+// NextWindowOpeningAt returns the next instant the schedule's window opens on
+// a selected weekday, or nil when the schedule is disabled or selects no
+// weekday — callers report that as "no next run" instead of inventing one.
+func (s Schedule) NextWindowOpeningAt(now time.Time) *time.Time {
+	if !s.Enabled || len(s.Weekdays()) == 0 {
+		return nil
+	}
+	next := s.NextWindowOpenAt(now)
+	return &next
+}
+
 // nextOpeningAt implements the shared "next start on a selected weekday" search.
 func (s Schedule) nextOpeningAt(now time.Time) time.Time {
 	days := s.Weekdays()

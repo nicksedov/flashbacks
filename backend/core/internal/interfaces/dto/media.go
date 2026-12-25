@@ -1,5 +1,7 @@
 package dto
 
+import "time"
+
 // --- Duplicates API ---
 
 // DuplicatesResponse is the JSON response for GET /api/duplicates
@@ -666,16 +668,20 @@ type UpdateLlmProviderRequest struct {
 
 // TagScanStatusResponse for GET /api/tag-scan/status
 type TagScanStatusResponse struct {
-	Running      bool   `json:"running"`
-	Paused       bool   `json:"paused"`
-	Enabled      bool   `json:"enabled"`
-	Schedule     string `json:"schedule"`
-	WindowOpen   bool   `json:"windowOpen"`
-	Scanned      int    `json:"scanned"`
-	Remaining    int    `json:"remaining"`
-	Total        int    `json:"total"`
-	CurrentImage string `json:"currentImage,omitempty"`
-	LastError    string `json:"lastError,omitempty"`
+	Running    bool   `json:"running"`
+	Paused     bool   `json:"paused"`
+	Enabled    bool   `json:"enabled"`
+	Schedule   string `json:"schedule"`
+	WindowOpen bool   `json:"windowOpen"`
+	// NextRunAt is the next window opening on a selected weekday (RFC 3339 in
+	// the schedule's timezone); omitted when tagging is disabled, selects no
+	// weekday, or the scan loop is stopped.
+	NextRunAt    *time.Time `json:"nextRunAt,omitempty"`
+	Scanned      int        `json:"scanned"`
+	Remaining    int        `json:"remaining"`
+	Total        int        `json:"total"`
+	CurrentImage string     `json:"currentImage,omitempty"`
+	LastError    string     `json:"lastError,omitempty"`
 }
 
 // LlmModelDTO represents an available LLM model
@@ -948,6 +954,12 @@ type FaceStatusResponse struct {
 	Running   bool `json:"running"`
 	Processed int  `json:"processed"`
 	Total     int  `json:"total"`
+	// WindowOpen reports whether the current local time falls inside the job's
+	// schedule window; false means the running loop waits for the next opening.
+	WindowOpen bool `json:"windowOpen"`
+	// NextRunAt is the next window opening on a selected weekday (RFC 3339);
+	// omitted when the job is stopped or its schedule selects no weekday.
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 	// LastError is the last error the recognition job recorded, so an operator
 	// can tell a stalled clustering pass from an idle one.
 	LastError string `json:"lastError,omitempty"`

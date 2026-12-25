@@ -65,7 +65,6 @@ neighbours per face for that evidence to reach the decision.
 - **WHEN** the job processes photos of two different people whose faces are below the calibrated similarity floor of each other
 - **THEN** their face records reference different people
 
-<!-- focused-spec:id=face-recognition.split-identity-rejoined -->
 #### Scenario: A split identity is rejoined by the clustering decision
 
 - **WHEN** the faces of one identity are spread over one dominant cluster and several satellite clusters whose mutual cross links clear the calibrated support floor, and a clustering pass labels them
@@ -245,7 +244,6 @@ thumbnail.
 - **WHEN** the People tab loads with one or more discovered people
 - **THEN** the tab renders one tile per person, each showing the person's name and a cover thumbnail showing a square crop around that person's face
 
-<!-- focused-spec:id=face-recognition.people-grid-face-fallback -->
 #### Scenario: Missing face thumbnail falls back to the full photo
 
 - **WHEN** a person has no cover face or the face thumbnail request fails
@@ -1264,7 +1262,6 @@ the embedding-affecting faces-service configuration; identical configurations
 SHALL produce the same fingerprint and any change of one such setting SHALL
 produce a different fingerprint.
 
-<!-- focused-spec:id=face-recognition.run-metadata-stores-fingerprint -->
 #### Scenario: A successful pass stores its fingerprint
 
 - **WHEN** a recognition pass completes without error against a faces service whose health reports the fingerprint `fp-1`
@@ -1279,25 +1276,21 @@ rebuilt and the generated exemplar references cleared, while manual people and
 manual face assignments are preserved. When the fingerprint matches, the job
 SHALL NOT invalidate anything.
 
-<!-- focused-spec:id=face-recognition.changed-fingerprint-invalidates -->
 #### Scenario: A changed fingerprint triggers full invalidation
 
 - **WHEN** the faces service health reports fingerprint `fp-2` while the run metadata holds `fp-1`
 - **THEN** the next pass re-analyses every image and rebuilds the generated people instead of skipping the already-analysed photos
 
-<!-- focused-spec:id=face-recognition.same-fingerprint-is-incremental -->
 #### Scenario: An unchanged fingerprint keeps incremental behaviour
 
 - **WHEN** the faces service health reports the same fingerprint the run metadata holds
 - **THEN** the pass analyses only the images the current analyser has not seen and does not discard stored people
 
-<!-- focused-spec:id=face-recognition.missing-fingerprint-never-invalidates -->
 #### Scenario: A missing fingerprint never invalidates
 
 - **WHEN** the faces service health reports no fingerprint (older service or unreachable)
 - **THEN** the job keeps the stored fingerprint, invalidates nothing and runs with its normal behaviour
 
-<!-- focused-spec:id=face-recognition.failed-pass-keeps-old-fingerprint -->
 #### Scenario: A failed pass does not update the fingerprint
 
 - **WHEN** a pass against a faces service reporting fingerprint `fp-2` fails before completing
@@ -1310,13 +1303,11 @@ string computed deterministically from its embedding-affecting configuration.
 The fingerprint SHALL be stable across restarts for one configuration and SHALL
 change when any embedding-affecting setting changes.
 
-<!-- focused-spec:id=face-recognition.health-reports-fingerprint -->
 #### Scenario: Health reports the fingerprint
 
 - **WHEN** `GET /faces/health` is called
 - **THEN** the response contains a non-empty `configFingerprint` string
 
-<!-- focused-spec:id=face-recognition.fingerprint-follows-model-pack -->
 #### Scenario: The fingerprint changes with the model pack
 
 - **WHEN** the service is started with `FACES_MODEL_NAME` set to a different pack than the default

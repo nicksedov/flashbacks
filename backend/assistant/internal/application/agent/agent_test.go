@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"assistant/internal/domain"
@@ -719,5 +720,55 @@ func TestAgent_ToolResultPrecededByAssistantToolCall(t *testing.T) {
 	}
 	if assistantIdx < 0 || toolIdx < 0 || assistantIdx > toolIdx {
 		t.Fatalf("stored history order wrong (assistant tool_call idx=%d, tool result idx=%d): %+v", assistantIdx, toolIdx, stored)
+	}
+}
+
+// TestAgent_SystemPromptDirectsWebSearch guards the web-search routing
+// guideline: with web_search listed, the prompt tells the model it can search
+// the web and must not claim otherwise.
+func TestAgent_SystemPromptDirectsWebSearch(t *testing.T) {
+	toolProvider := &mockToolProvider{
+		tools: []llm.ToolDefinition{
+			{Name: "search_images", Description: "Search the image library"},
+			{Name: "web_search", Description: "Search the web"},
+		},
+	}
+	ag := NewAgent(nil, toolProvider, DefaultAgentConfig())
+	conv := domain.Conversation{Language: "en", ImagePath: "/photos/a.jpg"}
+
+	prompt := ag.buildSystemPrompt(&conv)
+	for _, want := range []string{
+		"- web_search: Search the web",
+		"web_search for current or external information",
+		"never claim you cannot search the web",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("system prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+// TestAgent_SystemPromptPrescribesWebResultPresentation guards the
+// result-presentation guideline: web results are listed with title, URL and
+// snippet and cited, while library results keep their paths and metadata.
+func TestAgent_SystemPromptPrescribesWebResultPresentation(t *testing.T) {
+	toolProvider := &mockToolProvider{
+		tools: []llm.ToolDefinition{
+			{Name: "search_images", Description: "Search the image library"},
+			{Name: "web_search", Description: "Search the web"},
+		},
+	}
+	ag := NewAgent(nil, toolProvider, DefaultAgentConfig())
+	conv := domain.Conversation{Language: "en"}
+
+	prompt := ag.buildSystemPrompt(&conv)
+	for _, want := range []string{
+		"list images with their paths and key metadata",
+		"list each result's title, URL and snippet",
+		"cite the URLs you used",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("system prompt missing %q:\n%s", want, prompt)
+		}
 	}
 }

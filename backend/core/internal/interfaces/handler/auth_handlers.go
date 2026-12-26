@@ -38,13 +38,6 @@ func NewAuthHandlers(authService *auth.AuthService, bootstrap *auth.BootstrapSer
 	}
 }
 
-// respondSuccess sends a success response with the message translated to the user's language
-func (h *AuthHandlers) respondSuccess(c *gin.Context, code int, msg i18n.MessageKey, data ...interface{}) {
-	lang := middleware.GetLanguage(c)
-	resp := i18n.SuccessResponseResolved(h.i18n, msg, lang, data...)
-	c.JSON(code, resp)
-}
-
 // respondError sends an error response with the message translated to the user's language
 func (h *AuthHandlers) respondError(c *gin.Context, code int, msg i18n.MessageKey) {
 	lang := middleware.GetLanguage(c)

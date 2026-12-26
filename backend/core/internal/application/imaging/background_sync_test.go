@@ -103,12 +103,6 @@ func TestBackgroundSyncManager_CalculateNextRunTime_PastToday(t *testing.T) {
 func TestBackgroundSyncManager_CalculateNextRunTime_DifferentDay(t *testing.T) {
 	// Schedule for a specific day and time
 	now := time.Now()
-	// Find the next Monday from now
-	daysUntilMonday := (int(time.Monday) - int(now.Weekday()) + 7) % 7
-	if daysUntilMonday == 0 {
-		daysUntilMonday = 7 // next Monday, not today
-	}
-
 	syncDays := []time.Weekday{time.Monday}
 	nextRun := syncSchedule(syncDays, 10, 0, 0).NextRunAt(now)
 

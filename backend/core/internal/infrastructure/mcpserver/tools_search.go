@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -367,14 +366,6 @@ func formatMetadataResult(output ImageMetadataOutput) string {
 		fmt.Fprintf(&sb, "Dimensions: %dx%d\n", output.Width, output.Height)
 	}
 	return sb.String()
-}
-
-func formatMetadataJSON(output ImageMetadataOutput) (string, error) {
-	data, err := json.Marshal(output)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
 }
 
 // semanticSearchFunc performs the vector search behind semantic_search. It is a

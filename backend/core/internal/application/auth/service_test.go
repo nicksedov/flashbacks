@@ -181,7 +181,7 @@ func TestAuthService_Login_BootstrapWrongCreds(t *testing.T) {
 }
 
 func TestAuthService_Login_RateLimited(t *testing.T) {
-	_, authService, _, _, _ := setupAuthService(t)
+	setupAuthService(t)
 
 	// Simulate rate limiting by creating a limiter that's already banning
 	// We'll use a custom setup with a pre-banned IP
@@ -198,7 +198,7 @@ func TestAuthService_Login_RateLimited(t *testing.T) {
 	bootstrap := NewBootstrapService(db, "bootstrap_admin", "bootstrap123")
 	// Use maxAttempts=1 for easier testing
 	loginLimiter := NewLoginRateLimiter(1, 15*time.Minute, 30*time.Minute)
-	authService = NewAuthService(db, bootstrap, sessionRepo, loginLimiter, NewLoginRateLimiter(10, 15*time.Minute, 30*time.Minute), domain.AccountCreationModeAdminOnly)
+	authService := NewAuthService(db, bootstrap, sessionRepo, loginLimiter, NewLoginRateLimiter(10, 15*time.Minute, 30*time.Minute), domain.AccountCreationModeAdminOnly)
 
 	// Trigger the ban with one failure
 	loginLimiter.RecordFailure("banned_ip")

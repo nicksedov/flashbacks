@@ -1768,6 +1768,12 @@ scopes:
     ai-assistant-service.health-database-unavailable:
       evidence:
         - goassistant::./internal/interfaces/handler::TestHealthFailsWhenDatabaseUnavailable
+    ai-assistant-service.system-prompt-web-search-routing:
+      evidence:
+        - goassistant::./internal/application/agent::TestAgent_SystemPromptDirectsWebSearch
+    ai-assistant-service.system-prompt-web-result-presentation:
+      evidence:
+        - goassistant::./internal/application/agent::TestAgent_SystemPromptPrescribesWebResultPresentation
     service-deployment.workflow-registry-step:
       evidence:
         - pytest::tests/deploy/test_service_deployment.py::test_workflow_states_registry_contract

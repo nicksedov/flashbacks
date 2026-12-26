@@ -330,11 +330,8 @@ func MergeAndRankResults(exactResults, embeddingResults []SmartSearchResult) Sma
 	all = append(all, exactOnly...)
 	all = append(all, embeddingOnly...)
 
-	// Extract the query from embedding results (or exact results as fallback)
+	// Query is not tracked per-result, so the response carries an empty query.
 	query := ""
-	if len(embeddingResults) > 0 {
-		// Query is not tracked per-result; we just return results
-	}
 
 	return SmartSearchResponse{
 		Images: all,

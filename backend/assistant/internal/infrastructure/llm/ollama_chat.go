@@ -90,12 +90,8 @@ func (c *OllamaChatClient) Chat(ctx context.Context, req ChatRequest) (*ChatResp
 	var tools []ollamaToolParam
 	for _, t := range req.Tools {
 		tools = append(tools, ollamaToolParam{
-			Type: "function",
-			Function: ollamaToolFunction{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Parameters,
-			},
+			Type:     "function",
+			Function: ollamaToolFunction(t),
 		})
 	}
 

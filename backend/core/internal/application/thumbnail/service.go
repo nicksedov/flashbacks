@@ -168,7 +168,7 @@ func (s *Service) GetOrGenerate(filePath string) (string, error) {
 		if err != nil {
 			// Cache file lost; fall through to write-lock path
 			s.mu.Lock()
-			s.storage.Delete(filePath)
+			_ = s.storage.Delete(filePath)
 			s.mu.Unlock()
 		} else {
 			s.mu.Lock()
@@ -194,7 +194,7 @@ func (s *Service) GetOrGenerate(filePath string) (string, error) {
 			s.stats.TotalFiles++
 			return s.encodeToDataURL(data), nil
 		}
-		s.storage.Delete(filePath)
+		_ = s.storage.Delete(filePath)
 	}
 
 	// Generate new thumbnail
@@ -240,7 +240,7 @@ func (s *Service) generateThumbnail(filePath string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	orientation := readExifOrientation(file)
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -499,7 +499,7 @@ func (s *Service) moveCacheTo(newPath string) error {
 		}
 
 		// Remove the old file after the copy succeeded
-		os.Remove(srcPath)
+		_ = os.Remove(srcPath)
 	}
 
 	// Remove the old cache tree (it should be empty after the move)
@@ -510,14 +510,14 @@ func (s *Service) moveCacheTo(newPath string) error {
 
 // cleanupEmptyDirs removes empty subdirectories.
 func (s *Service) cleanupEmptyDirs(dir string) {
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}
 
 		if info.IsDir() {
 			// Try to remove the empty directory
-			os.Remove(path)
+			_ = os.Remove(path)
 		}
 
 		return nil

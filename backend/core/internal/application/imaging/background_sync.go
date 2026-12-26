@@ -409,7 +409,7 @@ func (bsm *BackgroundSyncManager) syncFolder(folderPath string, thumbnailEnabled
 					bsm.InvalidateTagsAndEmbeddings(dbFile.ID)
 					// Regenerate thumbnail for modified file (invalidate old one)
 					if thumbnailEnabled {
-						bsm.thumbnailService.Invalidate(diskPath)
+						_ = bsm.thumbnailService.Invalidate(diskPath)
 						if bsm.ensureThumbnail(diskPath) {
 							thumbCount++
 						}
@@ -478,7 +478,7 @@ func (bsm *BackgroundSyncManager) cleanupMissingFiles() (deletedCount int, total
 
 			// Clean up thumbnail if it exists
 			if bsm.thumbnailService != nil {
-				bsm.thumbnailService.Invalidate(file.Path)
+				_ = bsm.thumbnailService.Invalidate(file.Path)
 			}
 
 			deletedCount++

@@ -118,7 +118,8 @@ func (wsa *WebSearchAgent) ExecuteTool(ctx context.Context, name string, argumen
 	if err != nil {
 		return "", fmt.Errorf("websearch MCP request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -202,7 +203,8 @@ func (wsa *WebSearchAgent) ensureSession(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("initialize request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
@@ -233,7 +235,8 @@ func (wsa *WebSearchAgent) ensureSession(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("initialized notification failed: %w", err)
 	}
-	notifResp.Body.Close()
+	// The notification body is not read; a close error is unactionable.
+	_ = notifResp.Body.Close()
 
 	if notifResp.StatusCode != http.StatusOK && notifResp.StatusCode != http.StatusAccepted {
 		return "", fmt.Errorf("initialized notification returned %d", notifResp.StatusCode)

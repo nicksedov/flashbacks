@@ -27,7 +27,7 @@ func (s *Server) proxyChat(c *gin.Context) {
 		s.respondError(c, http.StatusServiceUnavailable, i18n.MsgChatAssistantUnavailable)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	contentType := resp.Header.Get("Content-Type")
 	if contentType != "" {

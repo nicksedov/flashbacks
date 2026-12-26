@@ -71,7 +71,8 @@ func NewClassifier() *Classifier {
 // It returns the detected text boxes with confidence scores and token counts.
 func (c *Classifier) detectTextSingle(imageData []byte, params OCRParams) (*ClassifierResult, error) {
 	client := gosseract.NewClient()
-	defer client.Close()
+	// A libtesseract teardown failure leaves the OCR result intact.
+	defer func() { _ = client.Close() }()
 
 	language := params.Language
 	if language == "" {

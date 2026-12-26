@@ -131,7 +131,7 @@ func (om *OcrManager) processSingleImage(image domain.ImageFile, stopRequested f
 		result.Err = fmt.Errorf("failed to open file: %w", err)
 		return result
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	log.Printf("[OCR] File opened OK: %s (ID=%d)", image.Path, image.ID)
 
 	// Determine content type based on extension
@@ -291,7 +291,7 @@ func PrepareOcrImage(imagePath string, scaleFactor float64, angle float64) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {

@@ -353,12 +353,13 @@ func filterStale(db *gorm.DB, childTable string, imageIDs []uint, tagHashes []st
 func saveTagHash(db *gorm.DB, imageFileID uint, tagHash string) {
 	var record EmbeddingSetupHash
 	result := db.Where("image_file_id = ?", imageFileID).First(&record)
-	if result.Error == gorm.ErrRecordNotFound {
+	switch result.Error {
+	case gorm.ErrRecordNotFound:
 		record = EmbeddingSetupHash{ImageFileID: imageFileID, TagHash: tagHash}
 		if err := db.Create(&record).Error; err != nil {
 			log.Printf("Failed to create tag hash record for image %d: %v", imageFileID, err)
 		}
-	} else if result.Error == nil {
+	case nil:
 		db.Model(&record).Update("tag_hash", tagHash)
 	}
 }

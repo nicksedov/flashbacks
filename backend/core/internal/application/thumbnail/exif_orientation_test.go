@@ -135,7 +135,7 @@ func TestReadExifOrientation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
-			defer file.Close()
+			defer func() { _ = file.Close() }()
 			if got := readExifOrientation(file); got != orientation {
 				t.Fatalf("orientation = %d, want %d", got, orientation)
 			}
@@ -148,7 +148,7 @@ func TestReadExifOrientation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		if got := readExifOrientation(file); got != 0 {
 			t.Fatalf("orientation = %d, want 0", got)
 		}
@@ -160,7 +160,7 @@ func TestReadExifOrientation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		if got := readExifOrientation(file); got != 6 {
 			t.Fatalf("orientation = %d, want 6", got)
 		}

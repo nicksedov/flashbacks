@@ -139,12 +139,8 @@ func (c *OpenAICompatibleChatClient) Chat(ctx context.Context, req ChatRequest) 
 	var tools []openAIToolParam
 	for _, t := range req.Tools {
 		tools = append(tools, openAIToolParam{
-			Type: "function",
-			Function: openAIFunctionParam{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Parameters,
-			},
+			Type:     "function",
+			Function: openAIFunctionParam(t),
 		})
 	}
 

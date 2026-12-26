@@ -255,13 +255,13 @@ func (s *Server) handleUpdateGps(c *gin.Context) {
 			ColorSpace:     existingMeta.ColorSpace,
 			Software:       existingMeta.Software,
 		}
-		s.metadataRepo.Create(&newMeta)
+		_ = s.metadataRepo.Create(&newMeta)
 	} else {
 		updates := map[string]interface{}{"geolocation_ref": geoRef}
 		for k, v := range enriched {
 			updates[k] = v
 		}
-		s.metadataRepo.Update(imageFile.ID, updates)
+		_ = s.metadataRepo.Update(imageFile.ID, updates)
 	}
 
 	s.respondJSON(c, http.StatusOK, dto.UpdateGpsResponse{
@@ -449,13 +449,13 @@ func (s *Server) handleBatchUpdateGps(c *gin.Context) {
 				ColorSpace:     existingMeta.ColorSpace,
 				Software:       existingMeta.Software,
 			}
-			s.metadataRepo.Create(&newMeta)
+			_ = s.metadataRepo.Create(&newMeta)
 		} else {
 			updates := map[string]interface{}{"geolocation_ref": geoRef}
 			for k, v := range enriched {
 				updates[k] = v
 			}
-			s.metadataRepo.Update(imageFile.ID, updates)
+			_ = s.metadataRepo.Update(imageFile.ID, updates)
 		}
 
 		successCount++

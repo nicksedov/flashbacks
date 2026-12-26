@@ -38,7 +38,7 @@ func (c *OllamaClient) Embed(ctx context.Context, texts []string) ([][]float32, 
 
 	var embedResp ollamaEmbedResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/embed", req, &embedResp, nil); err != nil {
-		return nil, fmt.Errorf("Ollama embed: %w", err)
+		return nil, fmt.Errorf("ollama embed: %w", err)
 	}
 
 	if len(embedResp.Embeddings) != len(texts) {

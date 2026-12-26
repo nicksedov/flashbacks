@@ -81,6 +81,6 @@ func freePort(tb testing.TB) int {
 	if err != nil {
 		tb.Fatalf("listen: %v", err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	return listener.Addr().(*net.TCPAddr).Port
 }

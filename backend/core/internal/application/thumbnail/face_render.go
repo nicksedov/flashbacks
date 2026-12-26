@@ -26,7 +26,7 @@ func RenderFaceThumbnail(imagePath string, boxX, boxY, boxW, boxH float32, orien
 	if err != nil {
 		return nil, fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// Decode the image
 	img, _, err := image.Decode(file)

@@ -396,10 +396,10 @@ func TestDeregisterSendsLeaseID(t *testing.T) {
 	var deleteQuery atomic.Value
 	var deletes atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPut:
+		switch r.Method {
+		case http.MethodPut:
 			writeJSONBody(w, `{"leaseId":7,"ttl":15}`)
-		case r.Method == http.MethodDelete:
+		case http.MethodDelete:
 			deletes.Add(1)
 			deleteQuery.Store(r.URL.RawQuery)
 			writeJSONBody(w, `{"status":"ok"}`)

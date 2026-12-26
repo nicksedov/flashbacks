@@ -17,7 +17,7 @@ func CreateTempDir(t *testing.T) string {
 		t.Fatalf("failed to create temp directory: %v", err)
 	}
 	t.Cleanup(func() {
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir)
 	})
 	return dir
 }
@@ -62,7 +62,7 @@ func CreateMinimalJPEG(t *testing.T, dir, name string, width, height int) string
 	if err != nil {
 		t.Fatalf("failed to create JPEG file: %v", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: 75}); err != nil {
 		t.Fatalf("failed to encode JPEG: %v", err)

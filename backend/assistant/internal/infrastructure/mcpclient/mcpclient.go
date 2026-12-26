@@ -320,7 +320,8 @@ func (p *ToolProvider) initialize(ctx context.Context, st *peerState) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("initialize returned %d: %s", resp.StatusCode, string(body))
@@ -340,7 +341,8 @@ func (p *ToolProvider) initialize(ctx context.Context, st *peerState) error {
 	if err != nil {
 		return err
 	}
-	defer notifResp.Body.Close()
+	// The notification body is not read; a close error is unactionable.
+	defer func() { _ = notifResp.Body.Close() }()
 	if notifResp.StatusCode != http.StatusOK && notifResp.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("initialized notification returned %d", notifResp.StatusCode)
 	}
@@ -365,7 +367,8 @@ func (p *ToolProvider) post(ctx context.Context, st *peerState, payload map[stri
 	if err != nil {
 		return nil, fmt.Errorf("%s MCP request failed: %w", st.peer.Name, err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

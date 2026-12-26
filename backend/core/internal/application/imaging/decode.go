@@ -77,7 +77,7 @@ func DecodeImageRobust(filePath string) (image.Image, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to open image: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	img, format, err := image.Decode(f)
 	if err != nil {
@@ -95,7 +95,7 @@ func DecodeImageConfigRobust(filePath string) (width, height int, format string,
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("failed to open image: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	cfg, format, err := image.DecodeConfig(f)
 	if err != nil {
@@ -113,7 +113,7 @@ func DecodeJPEGRobust(filePath string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open image: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	// Standard decode first
 	img, err := jpeg.Decode(f)

@@ -66,7 +66,7 @@ func (c *HTTPExifClient) ExtractMetadata(ctx context.Context, filePath string) (
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -128,7 +128,7 @@ func (c *HTTPExifClient) ExtractGPS(ctx context.Context, filePath string) (lat, 
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return 0, 0, false, nil
@@ -177,7 +177,7 @@ func (c *HTTPExifClient) WriteGPS(ctx context.Context, filePath string, lat, lng
 	if err != nil {
 		return fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -256,7 +256,7 @@ func (c *HTTPExifClient) Health(ctx context.Context) (*domain.ExifHealthStatus, 
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service health check failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("EXIF service returned %d", resp.StatusCode)
@@ -285,7 +285,7 @@ func (c *HTTPExifClient) GetMetadataByImageID(ctx context.Context, imageFileID u
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -388,7 +388,7 @@ func (c *HTTPExifClient) UpsertMetadata(ctx context.Context, meta *domain.ImageM
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -429,7 +429,7 @@ func (c *HTTPExifClient) DeleteMetadata(ctx context.Context, imageFileID uint) e
 	if err != nil {
 		return fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -460,7 +460,7 @@ func (c *HTTPExifClient) GetMetadataBatch(ctx context.Context, imageFileIDs []ui
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -542,7 +542,7 @@ func (c *HTTPExifClient) GetCalendarItems(ctx context.Context, params domain.Cal
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -609,7 +609,7 @@ func (c *HTTPExifClient) GetGeoPoints(ctx context.Context, bounds domain.GeoBoun
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -655,7 +655,7 @@ func (c *HTTPExifClient) GetMissingImages(ctx context.Context, page, pageSize in
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -706,7 +706,7 @@ func (c *HTTPExifClient) GetLocationCandidates(ctx context.Context, date string)
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -752,7 +752,7 @@ func (c *HTTPExifClient) ResolveGeolocation(ctx context.Context, lat, lng float6
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -794,7 +794,7 @@ func (c *HTTPExifClient) ExtractPreview(ctx context.Context, filePath string) ([
 	if err != nil {
 		return nil, fmt.Errorf("EXIF service preview request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -828,7 +828,7 @@ func (c *HTTPExifClient) CopyExif(ctx context.Context, sourcePath, targetPath st
 	if err != nil {
 		return fmt.Errorf("EXIF service request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)

@@ -104,7 +104,7 @@ func (c *AlibabaClient) Recognize(ctx context.Context, imagePath string, systemP
 	// Read and optionally resize image.
 	imgData, mediaType, err := imaging.DownsizeImageForLLM(imagePath)
 	if err != nil {
-		return "", fmt.Errorf("Alibaba recognize: failed to prepare image: %w", err)
+		return "", fmt.Errorf("alibaba recognize: failed to prepare image: %w", err)
 	}
 
 	// Encode image to base64 data URL.
@@ -132,7 +132,7 @@ func (c *AlibabaClient) Recognize(ctx context.Context, imagePath string, systemP
 
 	var resp alibabaResponse
 	if err := c.compatibleClient.doJSON(ctx, http.MethodPost, "/chat/completions", req, &resp, nil); err != nil {
-		return "", fmt.Errorf("Alibaba recognize: %w", err)
+		return "", fmt.Errorf("alibaba recognize: %w", err)
 	}
 
 	if len(resp.Choices) == 0 {
@@ -178,7 +178,7 @@ func (c *AlibabaClient) EditImage(ctx context.Context, imagePath string, systemP
 	// Step 1: Prepare the image — downsize to ≤ 4 MP, upscale to ≥ 0.6 MP.
 	resizedData, origWidth, origHeight, effectiveWidth, effectiveHeight, origExt, err := imaging.PrepareImageForEditing(imagePath, alibabaMaxMegapixels, alibabaMinMegapixels)
 	if err != nil {
-		return "", fmt.Errorf("Alibaba edit image: failed to prepare image: %w", err)
+		return "", fmt.Errorf("alibaba edit image: failed to prepare image: %w", err)
 	}
 
 	dataURL := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(resizedData)
@@ -209,7 +209,7 @@ func (c *AlibabaClient) EditImage(ctx context.Context, imagePath string, systemP
 	}
 	finalData, err := imaging.PostProcessEditedImage(resultData, targetWidth, targetHeight, origExt)
 	if err != nil {
-		return "", fmt.Errorf("Alibaba edit image: failed to post-process result: %w", err)
+		return "", fmt.Errorf("alibaba edit image: failed to post-process result: %w", err)
 	}
 
 	// Return as data URL so callers can extract and save the image.
@@ -291,7 +291,7 @@ func (c *AlibabaClient) editImageSync(ctx context.Context, dataURL, prompt strin
 	// Determine output size from the resized input image.
 	width, height, err := decodeImageDimensions(dataURL)
 	if err != nil {
-		return nil, fmt.Errorf("Alibaba sync: failed to decode input dimensions: %w", err)
+		return nil, fmt.Errorf("alibaba sync: failed to decode input dimensions: %w", err)
 	}
 
 	req := generationRequest{
@@ -319,11 +319,11 @@ func (c *AlibabaClient) editImageSync(ctx context.Context, dataURL, prompt strin
 	var resp generationResponse
 	path := "/api/v1/services/aigc/multimodal-generation/generation"
 	if err := c.doJSON(ctx, http.MethodPost, path, req, &resp, nil); err != nil {
-		return nil, fmt.Errorf("Alibaba sync generation: %w", err)
+		return nil, fmt.Errorf("alibaba sync generation: %w", err)
 	}
 
 	if resp.Code != "" && resp.Code != "0" {
-		return nil, fmt.Errorf("Alibaba sync generation API error code %s: %s", resp.Code, resp.Message)
+		return nil, fmt.Errorf("alibaba sync generation API error code %s: %s", resp.Code, resp.Message)
 	}
 
 	if len(resp.Output.Choices) == 0 {
@@ -344,7 +344,7 @@ func (c *AlibabaClient) editImageSync(ctx context.Context, dataURL, prompt strin
 	log.Printf("Alibaba sync: downloading result from %s", imageURL)
 	resultData, _, err := downloadImage(imageURL)
 	if err != nil {
-		return nil, fmt.Errorf("Alibaba sync: failed to download result: %w", err)
+		return nil, fmt.Errorf("alibaba sync: failed to download result: %w", err)
 	}
 
 	return resultData, nil
@@ -465,11 +465,11 @@ func (c *AlibabaClient) editImageAsync(ctx context.Context, dataURL, prompt stri
 		"X-DashScope-Async": "enable",
 	}
 	if err := c.doJSON(ctx, http.MethodPost, submitPath, req, &submitResp, extraHeaders); err != nil {
-		return nil, fmt.Errorf("Alibaba async submit: %w", err)
+		return nil, fmt.Errorf("alibaba async submit: %w", err)
 	}
 
 	if submitResp.Code != "" && submitResp.Code != "0" {
-		return nil, fmt.Errorf("Alibaba async submit API error code %s: %s", submitResp.Code, submitResp.Message)
+		return nil, fmt.Errorf("alibaba async submit API error code %s: %s", submitResp.Code, submitResp.Message)
 	}
 
 	taskID := submitResp.Output.TaskID
@@ -489,7 +489,7 @@ func (c *AlibabaClient) editImageAsync(ctx context.Context, dataURL, prompt stri
 	log.Printf("Alibaba async: downloading result from %s", resultURL)
 	resultData, _, err := downloadImage(resultURL)
 	if err != nil {
-		return nil, fmt.Errorf("Alibaba async: failed to download result: %w", err)
+		return nil, fmt.Errorf("alibaba async: failed to download result: %w", err)
 	}
 
 	return resultData, nil
@@ -566,7 +566,7 @@ func downloadImage(url string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("HTTP download failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("HTTP download returned status %d", resp.StatusCode)
@@ -666,7 +666,7 @@ func (c *AlibabaClient) Chat(ctx context.Context, req ChatRequest) (*ChatRespons
 
 	var resp alibabaResponse
 	if err := c.compatibleClient.doJSON(ctx, http.MethodPost, "/chat/completions", body, &resp, nil); err != nil {
-		return nil, fmt.Errorf("Alibaba chat: %w", err)
+		return nil, fmt.Errorf("alibaba chat: %w", err)
 	}
 
 	if len(resp.Choices) == 0 {
@@ -748,7 +748,7 @@ func (c *AlibabaClient) ListModels(ctx context.Context) ([]ModelInfo, error) {
 
 	var modelsResp alibabaModelsResponse
 	if err := shortClient.doJSON(ctx, http.MethodGet, "/models", nil, &modelsResp, nil); err != nil {
-		return nil, fmt.Errorf("Alibaba list models: %w", err)
+		return nil, fmt.Errorf("alibaba list models: %w", err)
 	}
 
 	var models []ModelInfo

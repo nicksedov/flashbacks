@@ -303,7 +303,8 @@ func (s *ExifService) getImageDimensions(filePath string) (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	defer f.Close()
+	// Read-only image handle; a close error changes no decoded dimensions.
+	defer func() { _ = f.Close() }()
 
 	// For JPEG files, try a quick header check: if the first bytes are JPEG SOI marker (0xFF 0xD8),
 	// we can skip the full DecodeConfig for files that Go can't handle.

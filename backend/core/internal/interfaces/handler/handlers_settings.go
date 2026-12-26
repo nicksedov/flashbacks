@@ -171,7 +171,7 @@ func (s *Server) handleUpdateSettings(c *gin.Context) {
 		}
 	}
 
-	s.appSettingsRepo.Save(&settings)
+	_ = s.appSettingsRepo.Save(&settings)
 
 	c.JSON(http.StatusOK, appSettingsDTO(settings, syncSchedule))
 }
@@ -244,7 +244,7 @@ func (s *Server) handleUpdateUserSettings(c *gin.Context) {
 		settings.Language = req.Language
 	}
 
-	s.userSettingsRepo.Save(settings)
+	_ = s.userSettingsRepo.Save(settings)
 
 	c.JSON(http.StatusOK, dto.UserSettingsDTO{
 		Theme:    settings.Theme,

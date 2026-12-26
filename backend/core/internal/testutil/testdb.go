@@ -100,7 +100,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 	cleanup := func() {
 		sqlDB, _ := db.DB()
 		if sqlDB != nil {
-			sqlDB.Close()
+			_ = sqlDB.Close()
 		}
 	}
 

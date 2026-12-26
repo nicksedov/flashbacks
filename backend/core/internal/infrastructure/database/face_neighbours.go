@@ -51,7 +51,7 @@ func NewFaceNeighbours(db *gorm.DB) *FaceNeighbours {
 // be PostgreSQL and pgvector must be at least 0.7 (halfvec support). SQLite
 // unit tests therefore take the in-memory clustering path.
 func (f *FaceNeighbours) Supported(ctx context.Context) bool {
-	if f.db.Dialector.Name() != "postgres" {
+	if f.db.Name() != "postgres" {
 		return false
 	}
 	var supported bool

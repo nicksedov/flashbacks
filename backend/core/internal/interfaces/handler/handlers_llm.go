@@ -433,7 +433,7 @@ func (s *Server) handleUpdateLlmProvider(c *gin.Context) {
 
 		if req.ApiUrl != nil || req.ApiKey != nil {
 			if provider, err := s.llmRepo.GetProviderByAlias(alias); err == nil {
-				s.llmRepo.DeleteModelsByProviderID(provider.ID)
+				_ = s.llmRepo.DeleteModelsByProviderID(provider.ID)
 			}
 		}
 	}
@@ -464,7 +464,7 @@ func (s *Server) handleDeleteLlmProvider(c *gin.Context) {
 		return
 	}
 
-	s.llmRepo.DeleteModelsByProviderID(provider.ID)
+	_ = s.llmRepo.DeleteModelsByProviderID(provider.ID)
 
 	c.JSON(http.StatusOK, map[string]string{"message": string(i18n.MsgLlmOcrSettingsSaved)})
 }

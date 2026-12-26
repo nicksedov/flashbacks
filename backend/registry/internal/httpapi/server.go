@@ -426,7 +426,8 @@ func validateSegments(segments ...string) error {
 }
 
 func decodeJSON(r *http.Request, out any) error {
-	defer r.Body.Close()
+	// Request body is read-only; a close error changes no decode result.
+	defer func() { _ = r.Body.Close() }()
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	if err := decoder.Decode(out); err != nil {
 		return fmt.Errorf("invalid JSON body: %w", err)

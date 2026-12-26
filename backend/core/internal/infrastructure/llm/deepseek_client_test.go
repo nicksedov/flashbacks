@@ -67,7 +67,7 @@ func TestDeepSeekContextWindow_AllKnownModels(t *testing.T) {
 func TestDeepSeekListModels_AttachesKnownContext(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"data": [
 				{"id": "deepseek-chat", "object": "model", "created": 1700000000},
 				{"id": "deepseek-v4-pro", "object": "model", "created": 1700000001},
@@ -103,7 +103,7 @@ func TestDeepSeekListModels_AttachesKnownContext(t *testing.T) {
 func TestDeepSeekChat_ParsesUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"id": "chat_123",
 			"object": "chat.completion",
 			"created": 1700000000,
@@ -176,7 +176,7 @@ func TestDeepSeekChat_ParsesUsage(t *testing.T) {
 func TestDeepSeekChat_ParsesToolCalls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"id": "chat_456",
 			"object": "chat.completion",
 			"created": 1700000000,
@@ -243,7 +243,7 @@ func TestDeepSeekChat_ParsesToolCalls(t *testing.T) {
 func TestDeepSeekChat_NoUsageInResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"id": "chat_789",
 			"object": "chat.completion",
 			"created": 1700000000,
@@ -280,7 +280,7 @@ func TestDeepSeekChat_NoUsageInResponse(t *testing.T) {
 func TestDeepSeekContextParsed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"object": "list",
 			"data": [
 				{
@@ -312,7 +312,7 @@ func TestDeepSeekContextParsed(t *testing.T) {
 func TestDeepSeekModalitiesParsed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"object": "list",
 			"data": [
 				{

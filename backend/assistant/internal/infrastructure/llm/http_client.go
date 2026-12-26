@@ -62,7 +62,8 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, body, resp 
 	if err != nil {
 		return fmt.Errorf("http request: %w", err)
 	}
-	defer httpResp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = httpResp.Body.Close() }()
 
 	if httpResp.StatusCode >= 400 {
 		bodyBytes, _ := io.ReadAll(io.LimitReader(httpResp.Body, 4096))

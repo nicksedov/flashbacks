@@ -103,7 +103,7 @@ func (c *OllamaClient) Recognize(ctx context.Context, imagePath string, systemPr
 
 	var ollamaResp ollamaResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/chat", req, &ollamaResp, nil); err != nil {
-		return "", fmt.Errorf("Ollama recognize: %w", err)
+		return "", fmt.Errorf("ollama recognize: %w", err)
 	}
 
 	return ollamaResp.Message.Content, nil
@@ -137,12 +137,8 @@ func (c *OllamaClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse
 	var tools []ollamaToolParam
 	for _, t := range req.Tools {
 		tools = append(tools, ollamaToolParam{
-			Type: "function",
-			Function: ollamaToolFunction{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Parameters,
-			},
+			Type:     "function",
+			Function: ollamaToolFunction(t),
 		})
 	}
 
@@ -155,7 +151,7 @@ func (c *OllamaClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse
 
 	var oResp ollamaResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/chat", oReq, &oResp, nil); err != nil {
-		return nil, fmt.Errorf("Ollama chat: %w", err)
+		return nil, fmt.Errorf("ollama chat: %w", err)
 	}
 
 	chatResp := &ChatResponse{
@@ -202,7 +198,7 @@ type ollamaModel struct {
 func (c *OllamaClient) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	var tagsResp ollamaTagsResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/tags", nil, &tagsResp, nil); err != nil {
-		return nil, fmt.Errorf("Ollama list models: %w", err)
+		return nil, fmt.Errorf("ollama list models: %w", err)
 	}
 
 	models := make([]ModelInfo, len(tagsResp.Models))

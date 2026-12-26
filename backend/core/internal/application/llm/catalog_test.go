@@ -70,7 +70,7 @@ func newCatalogTestEnv(t *testing.T, models []modelllm.ModelInfo, wrapRepo func(
 	clock := &testClock{now: time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)}
 	lister := &fakeLister{models: models}
 
-	var store repository.LlmCatalogRepository = repo
+	store := repo
 	if wrapRepo != nil {
 		store = wrapRepo(repo)
 	}

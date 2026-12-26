@@ -1,10 +1,10 @@
 package llm
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"context"
 	"testing"
 )
 
@@ -87,8 +87,8 @@ func TestNewOpenAIClient_NormalizesBaseURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := NewOpenAIClient(tt.baseURL, "key", "model", 3.6)
-			if client.apiClient.baseURL != tt.wantBaseURL {
-				t.Errorf("baseURL = %q, want %q", client.apiClient.baseURL, tt.wantBaseURL)
+			if client.baseURL != tt.wantBaseURL {
+				t.Errorf("baseURL = %q, want %q", client.baseURL, tt.wantBaseURL)
 			}
 		})
 	}
@@ -108,7 +108,7 @@ func TestOpenAIClientListModels_WithV1BaseURL(t *testing.T) {
 			Data: []openAIModel{{ID: "qwen3.7-plus", Object: "model", Created: 1234567890}},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 

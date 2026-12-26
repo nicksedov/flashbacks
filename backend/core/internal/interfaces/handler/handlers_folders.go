@@ -194,7 +194,7 @@ func (s *Server) handleRemoveFolder(c *gin.Context) {
 	filesRemoved, _ := s.imageFileRepo.DeleteByPathPrefix(prefix)
 
 	// Delete the folder record
-	s.galleryFolderRepo.Delete(folder.ID)
+	_ = s.galleryFolderRepo.Delete(folder.ID)
 
 	// Invalidate gallery access cache so removal takes effect immediately
 	s.galleryAccess.Invalidate()

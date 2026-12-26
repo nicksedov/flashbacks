@@ -78,7 +78,7 @@ func TestChatProxyRelaysSSEEvents(t *testing.T) {
 			`data: {"type":"message","content":"Found 2 images"}`,
 			`data: {"type":"done"}`,
 		} {
-			fmt.Fprintf(w, "%s\n\n", event)
+			_, _ = fmt.Fprintf(w, "%s\n\n", event)
 			if flusher != nil {
 				flusher.Flush()
 			}

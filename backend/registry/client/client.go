@@ -378,7 +378,8 @@ func (c *Client) watch(ctx context.Context, path string, fn func(Event)) error {
 	if err != nil {
 		return fmt.Errorf("open watch stream: %w", err)
 	}
-	defer resp.Body.Close()
+	// The stream body is read until EOF or cancellation; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return &HTTPError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(payload))}
@@ -500,7 +501,8 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	if err != nil {
 		return fmt.Errorf("registry request: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))

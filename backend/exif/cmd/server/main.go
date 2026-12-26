@@ -41,7 +41,8 @@ func main() {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
 	sqlDB, _ := db.DB()
-	defer sqlDB.Close()
+	// A close error during process shutdown is unactionable.
+	defer func() { _ = sqlDB.Close() }()
 	fmt.Println("Database connected successfully!")
 
 	bootstrap.Register(context.Background(), "exif", registrybootstrap.AdvertiseHost(),

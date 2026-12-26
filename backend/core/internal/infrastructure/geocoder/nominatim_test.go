@@ -19,7 +19,7 @@ func TestNominatimSearch_Success(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`[
+		_, _ = w.Write([]byte(`[
 			{"lat": "48.8566", "lon": "2.3522", "display_name": "Paris, France", "type": "city"},
 			{"lat": "48.8600", "lon": "2.3400", "display_name": "Paris 1er, Paris", "type": "suburb"}
 		]`))
@@ -53,7 +53,7 @@ func TestNominatimSearch_Success(t *testing.T) {
 func TestNominatimSearch_EmptyResults(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer server.Close()
 
@@ -84,7 +84,7 @@ func TestNominatimSearch_HTTPError(t *testing.T) {
 func TestNominatimSearch_InvalidJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`not valid json`))
+		_, _ = w.Write([]byte(`not valid json`))
 	}))
 	defer server.Close()
 
@@ -109,13 +109,13 @@ func TestNominatimReverseGeocode_Success(t *testing.T) {
 		// Respond based on Accept-Language header
 		lang := r.Header.Get("Accept-Language")
 		if lang == "en" {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Moscow, Russia",
 				"namedetails": {"name": "Москва", "name:en": "Moscow", "name:ru": "Москва"},
 				"address": {"city": "Moscow", "state": "Moscow", "country": "Russia"}
 			}`))
 		} else {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Москва, Россия",
 				"namedetails": {"name": "Москва", "name:en": "Moscow", "name:ru": "Москва"},
 				"address": {"city": "Москва", "state": "Москва", "country": "Россия"}
@@ -143,13 +143,13 @@ func TestNominatimReverseGeocode_NoAddress(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		lang := r.Header.Get("Accept-Language")
 		if lang == "en" {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Middle of Nowhere",
 				"namedetails": {"name": "Middle of Nowhere"},
 				"address": {}
 			}`))
 		} else {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Посреди нигде",
 				"namedetails": {"name": "Посреди нигде"},
 				"address": {}
@@ -191,13 +191,13 @@ func TestNominatimReverseGeocode_FallbackToTown(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		lang := r.Header.Get("Accept-Language")
 		if lang == "en" {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Small Town, Province, Country",
 				"namedetails": {"name": "Small Town", "name:en": "Small Town"},
 				"address": {"town": "Small Town", "state": "Province", "country": "Country"}
 			}`))
 		} else {
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Малый Город, Провинция, Страна",
 				"namedetails": {"name": "Малый Город", "name:en": "Small Town"},
 				"address": {"town": "Малый Город", "state": "Провинция", "country": "Страна"}
@@ -229,7 +229,7 @@ func TestNominatimReverseGeocode_EnglishCallFails(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		} else {
 			// First (local) call succeeds
-			w.Write([]byte(`{
+			_, _ = w.Write([]byte(`{
 				"display_name": "Москва, Россия",
 				"namedetails": {"name": "Москва", "name:en": "Moscow"},
 				"address": {"city": "Москва", "country": "Россия"}

@@ -74,7 +74,8 @@ func (c *ChatConfigClient) fetch(ctx context.Context) (*chatconfig.Config, error
 	if err != nil {
 		return nil, fmt.Errorf("core chat config request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, chatconfig.ErrNoInstrument

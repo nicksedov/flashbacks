@@ -86,7 +86,7 @@ func (app *App) Init() {
 				app.BackgroundSync.InvalidateTagsAndEmbeddingsAsync(event.ImageFileID)
 				if app.ThumbnailService != nil {
 					go func() {
-						app.ThumbnailService.Invalidate(event.Path)
+						_ = app.ThumbnailService.Invalidate(event.Path)
 						if _, err := app.ThumbnailService.GetOrGenerate(event.Path); err != nil {
 							log.Printf("Post-processor: failed to regenerate thumbnail for %s: %v", event.Path, err)
 						}
@@ -95,7 +95,7 @@ func (app *App) Init() {
 			}
 		case imaging.FileDeleted:
 			if app.ThumbnailService != nil {
-				app.ThumbnailService.Invalidate(event.Path)
+				_ = app.ThumbnailService.Invalidate(event.Path)
 			}
 		}
 	}
@@ -208,7 +208,7 @@ func (app *App) Shutdown() {
 	}
 	if app.DB != nil {
 		if sqlDB, err := app.DB.DB(); err == nil {
-			sqlDB.Close()
+			_ = sqlDB.Close()
 		}
 	}
 }

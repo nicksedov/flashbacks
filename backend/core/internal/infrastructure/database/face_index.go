@@ -19,7 +19,7 @@ const createFaceEmbeddingIndexSQL = `CREATE INDEX IF NOT EXISTS idx_face_embeddi
 // writes to a heap-only table. The call is a no-op that reports false on a store
 // that cannot maintain the index (SQLite unit tests).
 func EnsureFaceEmbeddingIndex(ctx context.Context, db *gorm.DB) (bool, error) {
-	if db.Dialector.Name() != "postgres" {
+	if db.Name() != "postgres" {
 		return false, nil
 	}
 	if err := db.WithContext(ctx).Exec(createFaceEmbeddingIndexSQL).Error; err != nil {

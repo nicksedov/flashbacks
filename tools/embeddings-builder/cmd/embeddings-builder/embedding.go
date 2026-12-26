@@ -85,11 +85,12 @@ func (c *ollamaEmbedClient) Embed(texts []string) ([][]float32, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to send embed request: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("Ollama embed API error (status %d): %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("ollama embed API error (status %d): %s", resp.StatusCode, string(respBody))
 	}
 
 	var embedResp ollamaEmbedResponse
@@ -158,7 +159,8 @@ func (c *openAIEmbedClient) Embed(texts []string) ([][]float32, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to send embed request: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strconv"
 
-	shareddomain "github.com/flashbacks/shared/domain"
 	"github.com/flashbacks/ocr/internal/service"
+	shareddomain "github.com/flashbacks/shared/domain"
 	"github.com/otiai10/gosseract/v2"
 )
 
@@ -58,7 +58,8 @@ func (h *ClassifyHandler) Classify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		if err := json.NewEncoder(w).Encode(ErrorResponse{Error: "method not allowed, use POST"}); err != nil {
-			fmt.Fprintf(w, `{"error":"method not allowed, use POST"}`)
+			// Fallback body after a failed encode; a write failure is unactionable.
+			_, _ = fmt.Fprintf(w, `{"error":"method not allowed, use POST"}`)
 		}
 		return
 	}
@@ -68,7 +69,7 @@ func (h *ClassifyHandler) Classify(w http.ResponseWriter, r *http.Request) {
 	if contentType != "image/jpeg" && contentType != "image/png" {
 		w.WriteHeader(http.StatusBadRequest)
 		if err := json.NewEncoder(w).Encode(ErrorResponse{Error: "content-type must be image/jpeg or image/png"}); err != nil {
-			fmt.Fprintf(w, `{"error":"content-type must be image/jpeg or image/png"}`)
+			_, _ = fmt.Fprintf(w, `{"error":"content-type must be image/jpeg or image/png"}`)
 		}
 		return
 	}
@@ -78,16 +79,18 @@ func (h *ClassifyHandler) Classify(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		if err := json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to read image data"}); err != nil {
-			fmt.Fprintf(w, `{"error":"failed to read image data"}`)
+			_, _ = fmt.Fprintf(w, `{"error":"failed to read image data"}`)
 		}
 		return
 	}
-	defer r.Body.Close()
+	// The request body has been read; a close error changes no response.
+	defer func() { _ = r.Body.Close() }()
 
 	if len(imageData) == 0 {
 		w.WriteHeader(http.StatusBadRequest)
 		if err := json.NewEncoder(w).Encode(ErrorResponse{Error: "empty image data"}); err != nil {
-			fmt.Fprintf(w, `{"error":"empty image data"}`)
+			// Fallback body after a failed encode; a write failure is unactionable.
+			_, _ = fmt.Fprintf(w, `{"error":"empty image data"}`)
 		}
 		return
 	}
@@ -126,7 +129,8 @@ func (h *ClassifyHandler) Classify(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		if err := json.NewEncoder(w).Encode(ErrorResponse{Error: "failed to process image"}); err != nil {
-			fmt.Fprintf(w, `{"error":"failed to process image"}`)
+			// Fallback body after a failed encode; a write failure is unactionable.
+			_, _ = fmt.Fprintf(w, `{"error":"failed to process image"}`)
 		}
 		return
 	}
@@ -136,7 +140,8 @@ func (h *ClassifyHandler) Classify(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		fmt.Fprintf(w, `{"error":"failed to encode response"}`)
+		// Fallback body after a failed encode; a write failure is unactionable.
+		_, _ = fmt.Fprintf(w, `{"error":"failed to encode response"}`)
 	}
 }
 

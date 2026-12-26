@@ -106,7 +106,8 @@ func (c *SearxngClient) Search(ctx context.Context, query string, opts SearchOpt
 	if err != nil {
 		return nil, fmt.Errorf("searxng request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// A close error on an already-read response body is unactionable here.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusForbidden {
 		return nil, fmt.Errorf("searxng refused the JSON API (%s): add `json` to search.formats in the SearXNG settings.yml", resp.Status)

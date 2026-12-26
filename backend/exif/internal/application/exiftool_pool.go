@@ -93,6 +93,8 @@ func (p *ExiftoolPool) Close() {
 func (p *ExiftoolPool) drainAndClose() {
 	close(p.pool)
 	for et := range p.pool {
-		et.Close()
+		// Pool shutdown is best-effort: one instance failing to close must not
+		// abort closing the rest.
+		_ = et.Close()
 	}
 }

@@ -249,7 +249,7 @@ func (s *AuthService) GetCurrentUser(ctx context.Context, token string) (*domain
 	}
 
 	// Update last seen
-	s.sessionRepo.UpdateLastSeen(ctx, token)
+	_ = s.sessionRepo.UpdateLastSeen(ctx, token)
 
 	var user domain.User
 	// Exclude avatar bytes to avoid loading ~10KB on every authenticated request
@@ -259,7 +259,7 @@ func (s *AuthService) GetCurrentUser(ctx context.Context, token string) (*domain
 
 	if !user.IsActive || user.AccountStatus != domain.AccountStatusActive {
 		// Revoke session if user is disabled or not yet approved
-		s.sessionRepo.RevokeSession(ctx, token)
+		_ = s.sessionRepo.RevokeSession(ctx, token)
 		return nil, domain.ErrUserDeactivated
 	}
 

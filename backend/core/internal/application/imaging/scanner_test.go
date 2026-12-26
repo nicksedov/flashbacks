@@ -170,7 +170,7 @@ func TestFastScanGalleryDirectory_Unchanged(t *testing.T) {
 
 	// First scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Fast scan - all should be unchanged
 	progressChan2 := make(chan string, 100)
@@ -190,7 +190,7 @@ func TestFastScanGalleryDirectory_NewAndModified(t *testing.T) {
 
 	// First scan
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Add a new file and modify existing one
 	fixtures.CreateMinimalJPEG(t, tmpDir, "new.jpg", 150, 150)
@@ -215,11 +215,11 @@ func TestFastScanGalleryDirectory_MissingFiles(t *testing.T) {
 
 	// Scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Delete 2 files
-	os.Remove(paths[0])
-	os.Remove(paths[1])
+	_ = os.Remove(paths[0])
+	_ = os.Remove(paths[1])
 
 	// Fast scan - should detect missing files
 	progressChan2 := make(chan string, 100)
@@ -242,7 +242,7 @@ func TestFindDuplicates_SingleGroup(t *testing.T) {
 
 	// Scan directory
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	groups, err := findDuplicates(db)
 
@@ -264,7 +264,7 @@ func TestFindDuplicates_NoDuplicates(t *testing.T) {
 	}
 
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	groups, err := findDuplicates(db)
 
@@ -288,7 +288,7 @@ func TestFindDuplicatesPaginated_FirstPage(t *testing.T) {
 	}
 
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	groups, totalGroups, totalFiles, err := FindDuplicatesPaginated(db, 0, 3)
 
@@ -314,7 +314,7 @@ func TestFindDuplicatesPaginated_BeyondEnd(t *testing.T) {
 	}
 
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	groups, totalGroups, _, err := FindDuplicatesPaginated(db, 20, 5)
 
@@ -334,15 +334,15 @@ func TestCleanupMissingFiles_RemovesDeleted(t *testing.T) {
 
 	// Scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	var countBefore int64
 	db.Model(&domain.ImageFile{}).Count(&countBefore)
 	assert.Equal(t, int64(5), countBefore)
 
 	// Delete 2 files
-	os.Remove(paths[0])
-	os.Remove(paths[1])
+	_ = os.Remove(paths[0])
+	_ = os.Remove(paths[1])
 
 	// Cleanup
 	progressChan2 := make(chan string, 100)
@@ -386,7 +386,7 @@ func TestCleanupMissingFiles_TerminatesPastBatchSize(t *testing.T) {
 	progressChan := make(chan string, 100)
 	done := make(chan struct{})
 	go func() {
-		cleanupMissingFiles(db, progressChan)
+		_, _ = cleanupMissingFiles(db, progressChan)
 		close(done)
 	}()
 

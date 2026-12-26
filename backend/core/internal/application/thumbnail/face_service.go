@@ -177,7 +177,7 @@ func (s *FaceThumbnailService) GetOrGenerateFaceThumbnail(faceID uint, imagePath
 		}
 		// Cache file lost; fall through to write-lock path
 		s.mu.Lock()
-		s.storage.Delete(s.generateCacheKeyPath(cacheKey))
+		_ = s.storage.Delete(s.generateCacheKeyPath(cacheKey))
 		s.mu.Unlock()
 	}
 
@@ -196,7 +196,7 @@ func (s *FaceThumbnailService) GetOrGenerateFaceThumbnail(faceID uint, imagePath
 		if err == nil {
 			return s.encodeToDataURL(data), nil
 		}
-		s.storage.Delete(s.generateCacheKeyPath(cacheKey))
+		_ = s.storage.Delete(s.generateCacheKeyPath(cacheKey))
 	}
 
 	// Generate new face thumbnail
@@ -311,15 +311,15 @@ func (s *FaceThumbnailService) Disable() {
 func (s *FaceThumbnailService) generateCacheKeyPath(key FaceCacheKey) string {
 	// Create a hash of the cache key material
 	hash := md5.New()
-	fmt.Fprintf(hash, "version:%d:", faceThumbnailCacheVersion)
-	fmt.Fprintf(hash, "face:%d:", key.FaceID)
-	fmt.Fprintf(hash, "path:%s:", key.ImagePath)
-	fmt.Fprintf(hash, "mtime:%d:", key.ImageMtime)
-	fmt.Fprintf(hash, "box:%.2f,%.2f,%.2f,%.2f:", key.BoxX, key.BoxY, key.BoxW, key.BoxH)
-	fmt.Fprintf(hash, "orient:%d:", key.Orientation)
-	fmt.Fprintf(hash, "padding:%.4f:", key.Padding)
-	fmt.Fprintf(hash, "maxsize:%d:", key.MaxSize)
-	fmt.Fprintf(hash, "format:%s", key.Format)
+	_, _ = fmt.Fprintf(hash, "version:%d:", faceThumbnailCacheVersion)
+	_, _ = fmt.Fprintf(hash, "face:%d:", key.FaceID)
+	_, _ = fmt.Fprintf(hash, "path:%s:", key.ImagePath)
+	_, _ = fmt.Fprintf(hash, "mtime:%d:", key.ImageMtime)
+	_, _ = fmt.Fprintf(hash, "box:%.2f,%.2f,%.2f,%.2f:", key.BoxX, key.BoxY, key.BoxW, key.BoxH)
+	_, _ = fmt.Fprintf(hash, "orient:%d:", key.Orientation)
+	_, _ = fmt.Fprintf(hash, "padding:%.4f:", key.Padding)
+	_, _ = fmt.Fprintf(hash, "maxsize:%d:", key.MaxSize)
+	_, _ = fmt.Fprintf(hash, "format:%s", key.Format)
 
 	hashBytes := hash.Sum(nil)
 	cacheKey := hex.EncodeToString(hashBytes)

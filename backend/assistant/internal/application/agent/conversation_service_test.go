@@ -94,9 +94,9 @@ func TestListConversations(t *testing.T) {
 	conv3, _ := svc.CreateConversation(context.Background(), 2, "/other.jpg", "en")
 
 	// Add messages so conversations are non-empty
-	svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv2.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv3.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv2.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv3.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
 
 	list, err := svc.ListConversations(context.Background(), 1)
 	if err != nil {
@@ -121,7 +121,7 @@ func TestListConversations_EmptyFiltered(t *testing.T) {
 	conv2, _ := svc.CreateConversation(context.Background(), 1, "/img2.jpg", "en")
 
 	// Only add message to conv1, leave conv2 empty
-	svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
 
 	list, err := svc.ListConversations(context.Background(), 1)
 	if err != nil {
@@ -144,8 +144,8 @@ func TestDeleteConversation(t *testing.T) {
 	conv, _ := svc.CreateConversation(context.Background(), 1, "/img.jpg", "en")
 
 	// Add some messages
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "assistant", Content: "hi there"})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "assistant", Content: "hi there"})
 
 	// Wrong user
 	err := svc.DeleteConversation(context.Background(), conv.ID, 999)
@@ -210,7 +210,7 @@ func TestAutoTitleFromFirstUserMessage(t *testing.T) {
 	svc := NewConversationService(db)
 	conv, _ := svc.CreateConversation(context.Background(), 1, "", "en")
 
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "What is in this photo?"})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "What is in this photo?"})
 
 	got, _ := svc.GetConversationByID(context.Background(), conv.ID)
 	if got.Title != "What is in this photo?" {
@@ -226,7 +226,7 @@ func TestAutoTitleTruncated(t *testing.T) {
 	conv, _ := svc.CreateConversation(context.Background(), 1, "", "en")
 
 	longMsg := "This is a very long message that exceeds fifty characters and should be truncated"
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: longMsg})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: longMsg})
 
 	got, _ := svc.GetConversationByID(context.Background(), conv.ID)
 	if len(got.Title) > 54 { // 50 + "..."
@@ -244,7 +244,7 @@ func TestAutoTitleCyrillicUTF8(t *testing.T) {
 	// 60 Cyrillic characters = 120 bytes; the old byte-slice at [:50] would
 	// split a 2-byte character and produce invalid UTF-8 like 0xd0 0x2e.
 	longCyrillic := "Описать изображение на этой фотографии в высоком разрешении и деталях"
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: longCyrillic})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: longCyrillic})
 
 	got, _ := svc.GetConversationByID(context.Background(), conv.ID)
 
@@ -281,8 +281,8 @@ func TestCountTokens(t *testing.T) {
 	conv, _ := svc.CreateConversation(context.Background(), 1, "", "en")
 
 	// Add known-length messages
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "hello world"})         // ~3 tokens
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "assistant", Content: "how can I help"}) // ~4 tokens
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "hello world"})         // ~3 tokens
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "assistant", Content: "how can I help"}) // ~4 tokens
 
 	count, err := svc.CountTokens(context.Background(), conv.ID)
 	if err != nil {
@@ -397,7 +397,7 @@ func TestSummarizeOlderMessages(t *testing.T) {
 
 	// Add 8 messages
 	for i := 0; i < 8; i++ {
-		svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
+		_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
 			Role:    "user",
 			Content: "message " + string(rune('A'+i)),
 		})
@@ -437,7 +437,7 @@ func TestSummarizeOlderMessages_NothingToSummarize(t *testing.T) {
 	svc := NewConversationService(db)
 	conv, _ := svc.CreateConversation(context.Background(), 1, "", "en")
 
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "only one"})
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{Role: "user", Content: "only one"})
 
 	mock := &mockChatClient{}
 	err := svc.SummarizeOlderMessages(context.Background(), conv.ID, 6, mock)
@@ -463,10 +463,10 @@ func TestListConversationsByImage(t *testing.T) {
 	conv4, _ := svc.CreateConversation(context.Background(), 2, "/img1.jpg", "en")
 
 	// Add messages to make them non-empty
-	svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv2.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv3.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
-	svc.AddMessage(context.Background(), conv4.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv1.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv2.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv3.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
+	_ = svc.AddMessage(context.Background(), conv4.ID, domain.ConversationMessage{Role: "user", Content: "hello"})
 
 	list, err := svc.ListConversationsByImage(context.Background(), 1, "/img1.jpg")
 	if err != nil {
@@ -501,7 +501,7 @@ func TestAddMessage_TokenIncrement(t *testing.T) {
 	}
 
 	// Add a message with known token count
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
 		Role:       "user",
 		Content:    "hello world",
 		TokenCount: 5,
@@ -513,7 +513,7 @@ func TestAddMessage_TokenIncrement(t *testing.T) {
 	}
 
 	// Add another message
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
 		Role:       "assistant",
 		Content:    "hi there, how can I help you today?",
 		TokenCount: 10,
@@ -533,7 +533,7 @@ func TestGenerateDisplaySummary_FallbackToFirstMessage(t *testing.T) {
 	conv, _ := svc.CreateConversation(context.Background(), 1, "/img.jpg", "en")
 
 	// Add only 1 user message (fewer than 2)
-	svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
+	_ = svc.AddMessage(context.Background(), conv.ID, domain.ConversationMessage{
 		Role:       "user",
 		Content:    "What is in this photo?",
 		TokenCount: 5,

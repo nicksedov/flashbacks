@@ -125,7 +125,8 @@ func (n *NominatimClient) reverseCall(lat, lng float64, acceptLang string) (*nom
 	if err != nil {
 		return nil, fmt.Errorf("nominatim reverse request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("nominatim reverse returned status %d", resp.StatusCode)
@@ -179,7 +180,8 @@ func (n *NominatimClient) Search(query string) ([]NominatimResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("nominatim request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	// The body is fully consumed below; a close error is unactionable.
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("nominatim returned status %d", resp.StatusCode)

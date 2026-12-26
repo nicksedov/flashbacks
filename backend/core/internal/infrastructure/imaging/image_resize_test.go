@@ -55,7 +55,7 @@ func createTempJPEG(t *testing.T, dir, name string, width, height int) string {
 	path := filepath.Join(dir, name)
 	f, err := os.Create(path)
 	require.NoError(t, err)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	require.NoError(t, jpeg.Encode(f, img, &jpeg.Options{Quality: 50}))
 	return path
 }

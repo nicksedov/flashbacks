@@ -229,12 +229,8 @@ func (c *DeepSeekClient) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	var tools []openAIToolParam
 	for _, t := range req.Tools {
 		tools = append(tools, openAIToolParam{
-			Type: "function",
-			Function: openAIFunctionParam{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Parameters,
-			},
+			Type:     "function",
+			Function: openAIFunctionParam(t),
 		})
 	}
 

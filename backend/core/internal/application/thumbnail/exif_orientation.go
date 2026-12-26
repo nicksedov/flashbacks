@@ -69,7 +69,7 @@ func ReadExifOrientationFromFile(imagePath string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("failed to open image for orientation probe: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	orientation := readExifOrientation(file)
 	return orientation, nil

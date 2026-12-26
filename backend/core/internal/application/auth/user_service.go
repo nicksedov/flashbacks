@@ -267,7 +267,7 @@ func (s *UserService) UpdateUser(ctx context.Context, adminID, userID uint, inpu
 
 	// If deactivated, revoke all sessions
 	if input.IsActive != nil && !*input.IsActive {
-		s.sessionRepo.RevokeAllUserSessions(ctx, user.ID)
+		_ = s.sessionRepo.RevokeAllUserSessions(ctx, user.ID)
 	}
 
 	return &user, nil
@@ -301,7 +301,7 @@ func (s *UserService) DeleteUser(ctx context.Context, adminID, userID uint) erro
 	}
 
 	// Revoke all sessions
-	s.sessionRepo.RevokeAllUserSessions(ctx, user.ID)
+	_ = s.sessionRepo.RevokeAllUserSessions(ctx, user.ID)
 
 	// Delete user
 	return s.db.Delete(&user).Error

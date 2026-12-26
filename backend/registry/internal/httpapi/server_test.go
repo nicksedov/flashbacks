@@ -37,7 +37,7 @@ func doRequest(t *testing.T, method, url, body string) *http.Response {
 
 func readJSON[T any](t *testing.T, resp *http.Response) T {
 	t.Helper()
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out T
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -98,7 +98,7 @@ func TestConfigWatchNotifies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open watch: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("watch status = %d", resp.StatusCode)
 	}
@@ -226,7 +226,7 @@ func TestDeregisterRequiresMatchingLease(t *testing.T) {
 	if stale.StatusCode != http.StatusConflict {
 		t.Fatalf("deregistration with a foreign lease status = %d, want 409", stale.StatusCode)
 	}
-	stale.Body.Close()
+	_ = stale.Body.Close()
 	if got := listInstances(t, base, "ocr"); len(got) != 1 {
 		t.Fatalf("instance removed by a foreign lease: %+v", got)
 	}
@@ -235,7 +235,7 @@ func TestDeregisterRequiresMatchingLease(t *testing.T) {
 	if owner.StatusCode != http.StatusOK {
 		t.Fatalf("deregistration by the owning lease status = %d", owner.StatusCode)
 	}
-	owner.Body.Close()
+	_ = owner.Body.Close()
 	if got := listInstances(t, base, "ocr"); len(got) != 0 {
 		t.Fatalf("instance still listed after owner deregistration: %+v", got)
 	}

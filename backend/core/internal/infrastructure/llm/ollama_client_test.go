@@ -10,7 +10,7 @@ import (
 func TestOllamaCapabilitiesNormalized(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"capabilities": ["completion", "thinking", "tools"],
 			"model_info": {
 				"general.architecture": "gemma4",
@@ -37,7 +37,7 @@ func TestOllamaCapabilitiesNormalized(t *testing.T) {
 func TestOllamaVisionModality(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"capabilities": ["completion", "tools", "vision"],
 			"model_info": {
 				"general.architecture": "gemma4",
@@ -70,7 +70,7 @@ func TestOllamaVisionModality(t *testing.T) {
 func TestOllamaChatVisionModelIsNotEmbeddingCapable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"capabilities": ["completion", "vision", "tools", "thinking"],
 			"model_info": {
 				"general.architecture": "gemma4",

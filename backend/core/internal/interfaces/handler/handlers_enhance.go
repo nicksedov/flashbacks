@@ -73,7 +73,7 @@ func (s *Server) handleReplaceEnhancement(c *gin.Context) {
 		log.Printf("handleReplaceEnhancement: image not found in DB for %s: %v", absPath, dbErr)
 		// Still try to update thumbnail even if DB record lookup fails
 		if s.thumbnailProvider != nil {
-			s.thumbnailProvider.Invalidate(absPath)
+			_ = s.thumbnailProvider.Invalidate(absPath)
 		}
 		c.JSON(http.StatusOK, dto.EnhancementActionResponse{
 			Success: true,
@@ -102,7 +102,7 @@ func (s *Server) handleReplaceEnhancement(c *gin.Context) {
 
 	// Invalidate and regenerate thumbnail for the replaced file
 	if s.thumbnailProvider != nil {
-		s.thumbnailProvider.Invalidate(absPath)
+		_ = s.thumbnailProvider.Invalidate(absPath)
 		if _, thumbErr := s.thumbnailProvider.GetOrGenerate(absPath); thumbErr != nil {
 			log.Printf("handleReplaceEnhancement: thumbnail regeneration warning for %s: %v", absPath, thumbErr)
 		}
@@ -313,13 +313,13 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-	defer sourceFile.Close()
+	defer func() { _ = sourceFile.Close() }()
 
 	destFile, err := os.Create(dst)
 	if err != nil {
 		return fmt.Errorf("create destination: %w", err)
 	}
-	defer destFile.Close()
+	defer func() { _ = destFile.Close() }()
 
 	if _, err := io.Copy(destFile, sourceFile); err != nil {
 		return fmt.Errorf("copy: %w", err)

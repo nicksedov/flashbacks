@@ -41,7 +41,7 @@ const alibabaCatalogFixture = `{
 func TestAlibabaPricingParsed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(alibabaCatalogFixture))
+		_, _ = w.Write([]byte(alibabaCatalogFixture))
 	}))
 	defer server.Close()
 
@@ -64,7 +64,7 @@ func TestAlibabaPricingParsed(t *testing.T) {
 func TestAlibabaModalitiesParsed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(alibabaCatalogFixture))
+		_, _ = w.Write([]byte(alibabaCatalogFixture))
 	}))
 	defer server.Close()
 
@@ -134,7 +134,7 @@ func TestNormalizeCapabilitiesImageGeneration(t *testing.T) {
 func TestAlibabaImageGenerationModelIsImageEditCapable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(alibabaImageCatalogFixture))
+		_, _ = w.Write([]byte(alibabaImageCatalogFixture))
 	}))
 	defer server.Close()
 

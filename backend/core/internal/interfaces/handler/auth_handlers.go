@@ -132,7 +132,7 @@ func (h *AuthHandlers) handleLogin(c *gin.Context) {
 	)
 
 	// Create audit log
-	auth.CreateAuditLog(h.db, &result.User.ID, domain.ActionLogin, "user", &result.User.ID, fmt.Sprintf(`{"ip": "%s"}`, ipAddress))
+	_ = auth.CreateAuditLog(h.db, &result.User.ID, domain.ActionLogin, "user", &result.User.ID, fmt.Sprintf(`{"ip": "%s"}`, ipAddress))
 
 	c.JSON(http.StatusOK, gin.H{
 		"user": dto.ToUserDTO(result.User),
@@ -213,8 +213,8 @@ func (h *AuthHandlers) handleLogout(c *gin.Context) {
 	user := middleware.GetCurrentUser(c)
 	if user != nil {
 		token, _ := c.Cookie(middleware.SessionCookieName)
-		h.authService.Logout(c.Request.Context(), token)
-		auth.CreateAuditLog(h.db, &user.ID, domain.ActionLogout, "user", &user.ID, "")
+		_ = h.authService.Logout(c.Request.Context(), token)
+		_ = auth.CreateAuditLog(h.db, &user.ID, domain.ActionLogout, "user", &user.ID, "")
 	}
 
 	// Clear cookie
@@ -271,7 +271,7 @@ func (h *AuthHandlers) handleChangePassword(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &user.ID, domain.ActionChangePassword, "user", &user.ID, "")
+	_ = auth.CreateAuditLog(h.db, &user.ID, domain.ActionChangePassword, "user", &user.ID, "")
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":   i18n.Success,
@@ -321,7 +321,7 @@ func (h *AuthHandlers) handleBootstrapSetup(c *gin.Context) {
 	)
 
 	// Audit log
-	auth.CreateAuditLog(h.db, &user.ID, domain.ActionBootstrapComplete, "system", nil, `{"admin_login": "`+user.Login+`"}`)
+	_ = auth.CreateAuditLog(h.db, &user.ID, domain.ActionBootstrapComplete, "system", nil, `{"admin_login": "`+user.Login+`"}`)
 
 	c.JSON(http.StatusOK, gin.H{
 		"user":    dto.ToUserDTO(user),
@@ -391,7 +391,7 @@ func (h *AuthHandlers) handleCreateUser(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &admin.ID, domain.ActionCreateUser, "user", &user.ID, fmt.Sprintf(`{"login": "%s", "role": "%s"}`, user.Login, user.Role))
+	_ = auth.CreateAuditLog(h.db, &admin.ID, domain.ActionCreateUser, "user", &user.ID, fmt.Sprintf(`{"login": "%s", "role": "%s"}`, user.Login, user.Role))
 
 	c.JSON(http.StatusCreated, gin.H{
 		"user":    dto.ToUserDTO(user),
@@ -445,7 +445,7 @@ func (h *AuthHandlers) handleUpdateUser(c *gin.Context) {
 	} else if input.IsActive != nil && *input.IsActive {
 		action = domain.ActionActivateUser
 	}
-	auth.CreateAuditLog(h.db, &admin.ID, action, "user", &user.ID, "")
+	_ = auth.CreateAuditLog(h.db, &admin.ID, action, "user", &user.ID, "")
 
 	c.JSON(http.StatusOK, gin.H{
 		"user":    dto.ToUserDTO(user),
@@ -473,7 +473,7 @@ func (h *AuthHandlers) handleDeleteUser(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &admin.ID, domain.ActionDeleteUser, "user", &userID, "")
+	_ = auth.CreateAuditLog(h.db, &admin.ID, domain.ActionDeleteUser, "user", &userID, "")
 
 	c.JSON(http.StatusOK, gin.H{"message": i18n.MsgAuthUserDeleted})
 }
@@ -505,7 +505,7 @@ func (h *AuthHandlers) handleResetPassword(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &admin.ID, domain.ActionResetPassword, "user", &userID, "")
+	_ = auth.CreateAuditLog(h.db, &admin.ID, domain.ActionResetPassword, "user", &userID, "")
 
 	c.JSON(http.StatusOK, gin.H{"message": i18n.MsgAuthPasswordResetSuccess})
 }
@@ -530,7 +530,7 @@ func (h *AuthHandlers) handleApproveUser(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &admin.ID, domain.ActionApproveUser, "user", &user.ID, "")
+	_ = auth.CreateAuditLog(h.db, &admin.ID, domain.ActionApproveUser, "user", &user.ID, "")
 
 	lang := middleware.GetLanguage(c)
 	resp := i18n.SuccessResponseResolved(h.i18n, i18n.MsgAuthUserApproved, lang)
@@ -570,7 +570,7 @@ func (h *AuthHandlers) handleRejectUser(c *gin.Context) {
 		return
 	}
 
-	auth.CreateAuditLog(h.db, &admin.ID, domain.ActionRejectUser, "user", &user.ID, "")
+	_ = auth.CreateAuditLog(h.db, &admin.ID, domain.ActionRejectUser, "user", &user.ID, "")
 
 	lang := middleware.GetLanguage(c)
 	resp := i18n.SuccessResponseResolved(h.i18n, i18n.MsgAuthUserRejected, lang)
@@ -625,7 +625,7 @@ func (h *AuthHandlers) handleUploadAvatar(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, i18n.ErrorResponse(i18n.MsgAvatarInvalidType))
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// Validate content type
 	contentType := header.Header.Get("Content-Type")
@@ -716,7 +716,7 @@ func (h *AuthHandlers) handleGetAvatar(c *gin.Context) {
 func (h *AuthHandlers) handleAuditLogs(c *gin.Context) {
 	page := 1
 	if p := c.Query("page"); p != "" {
-		fmt.Sscanf(p, "%d", &page)
+		_, _ = fmt.Sscanf(p, "%d", &page)
 	}
 
 	logs, total, err := auth.ListAuditLogs(h.db, page, 50)

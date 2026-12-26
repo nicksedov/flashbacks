@@ -87,7 +87,7 @@ func DownsizeImageForLLM(imagePath string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {
@@ -137,7 +137,7 @@ func ResizeImage(srcPath, dstPath string, maxWidth, maxHeight int) error {
 	if err != nil {
 		return fmt.Errorf("failed to open source image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {
@@ -183,7 +183,7 @@ func ResizeImage(srcPath, dstPath string, maxWidth, maxHeight int) error {
 	if createErr != nil {
 		return fmt.Errorf("failed to create output file: %w", createErr)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 
 	if encErr := jpeg.Encode(out, resized, &jpeg.Options{Quality: 85}); encErr != nil {
 		return fmt.Errorf("failed to encode resized image: %w", encErr)
@@ -208,7 +208,7 @@ func PrepareImageForEditing(imagePath string, maxMegapixels, minMegapixels float
 	if err != nil {
 		return nil, 0, 0, 0, 0, "", fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {

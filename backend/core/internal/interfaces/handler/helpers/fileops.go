@@ -199,7 +199,7 @@ func copyAndDelete(src, dst string) error {
 	if openErr != nil {
 		return openErr
 	}
-	defer srcFile.Close()
+	defer func() { _ = srcFile.Close() }()
 
 	dstFile, createErr := os.Create(dst)
 	if createErr != nil {
@@ -207,18 +207,18 @@ func copyAndDelete(src, dst string) error {
 	}
 
 	if _, copyErr := io.Copy(dstFile, srcFile); copyErr != nil {
-		dstFile.Close()
-		os.Remove(dst)
+		_ = dstFile.Close()
+		_ = os.Remove(dst)
 		return copyErr
 	}
 
 	// Ensure the destination is synced before removing the source.
 	if syncErr := dstFile.Sync(); syncErr != nil {
-		dstFile.Close()
-		os.Remove(dst)
+		_ = dstFile.Close()
+		_ = os.Remove(dst)
 		return syncErr
 	}
-	dstFile.Close()
+	_ = dstFile.Close()
 
 	if removeErr := os.Remove(src); removeErr != nil {
 		return fmt.Errorf("copied but failed to remove source: %w", removeErr)
@@ -326,21 +326,21 @@ func RestoreFile(trashDir, fileName, targetPath string) (restoredPath string, er
 		if openErr != nil {
 			return "", openErr
 		}
-		defer srcFile.Close()
+		defer func() { _ = srcFile.Close() }()
 
 		dstFile, createErr := os.Create(targetPath)
 		if createErr != nil {
 			return "", createErr
 		}
-		defer dstFile.Close()
+		defer func() { _ = dstFile.Close() }()
 
 		if _, copyErr := io.Copy(dstFile, srcFile); copyErr != nil {
-			dstFile.Close()
-			os.Remove(targetPath)
+			_ = dstFile.Close()
+			_ = os.Remove(targetPath)
 			return "", copyErr
 		}
 
-		os.Remove(trashPath)
+		_ = os.Remove(trashPath)
 	}
 
 	return targetPath, nil

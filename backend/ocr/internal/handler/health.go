@@ -11,6 +11,7 @@ import (
 func HealthCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
-		fmt.Fprintf(w, `{"status":"ok"}`)
+		// Fallback body after a failed encode; a write failure is unactionable.
+		_, _ = fmt.Fprintf(w, `{"status":"ok"}`)
 	}
 }

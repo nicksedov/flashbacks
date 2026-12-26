@@ -235,7 +235,8 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 				PromptCacheMissTokens: event.PromptCacheMissTokens,
 				ReasoningTokens:       event.ReasoningTokens,
 			})
-			fmt.Fprintf(w, "data: %s\n\n", data)
+			// The SSE response is already committed; a write error is unactionable.
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
@@ -247,7 +248,8 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 				Type:  "error",
 				Error: err.Error(),
 			})
-			fmt.Fprintf(w, "data: %s\n\n", data)
+			// The SSE response is already committed; a write error is unactionable.
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}

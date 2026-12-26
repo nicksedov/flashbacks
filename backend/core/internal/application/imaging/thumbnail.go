@@ -55,7 +55,7 @@ func GenerateThumbnail(imagePath string, cache *ThumbnailCache) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("failed to open image: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {

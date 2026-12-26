@@ -49,11 +49,12 @@ func (s *Server) handleGetGalleryImages(c *gin.Context) {
 	pag := helpers.CalcPagination(page, pageSize, totalImages)
 
 	var files []domain.ImageFile
-	if sortOrder == "oldest" {
+	switch sortOrder {
+	case "oldest":
 		query.Order("mod_time ASC")
-	} else if sortOrder == "none" {
+	case "none":
 		// No explicit ordering — natural/insertion order
-	} else {
+	default:
 		query.Order("mod_time DESC")
 	}
 	query.Offset(offset).Limit(pageSize).Find(&files)
@@ -396,7 +397,7 @@ func (s *Server) handleGetGalleryCalendar(c *gin.Context) {
 
 	var dateRange dto.CalendarDateRange
 	var minDate, maxDate *time.Time
-	s.db.Raw("SELECT MIN(date_taken), MAX(date_taken) FROM image_metadata WHERE date_taken IS NOT NULL").Row().Scan(&minDate, &maxDate)
+	_ = s.db.Raw("SELECT MIN(date_taken), MAX(date_taken) FROM image_metadata WHERE date_taken IS NOT NULL").Row().Scan(&minDate, &maxDate)
 	if minDate != nil {
 		dateRange.MinDate = minDate.Format(helpers.DateOnlyFormat)
 	}
@@ -473,7 +474,7 @@ func (s *Server) calendarActiveMonthsYears(startDate, endDate string) (months []
 	}
 	monthExpr := "CAST(strftime('%m', date_taken) AS INTEGER)"
 	yearExpr := "CAST(strftime('%Y', date_taken) AS INTEGER)"
-	if s.db.Dialector.Name() == "postgres" {
+	if s.db.Name() == "postgres" {
 		monthExpr = "CAST(EXTRACT(MONTH FROM date_taken) AS INTEGER)"
 		yearExpr = "CAST(EXTRACT(YEAR FROM date_taken) AS INTEGER)"
 	}
@@ -490,7 +491,7 @@ func (s *Server) handleGetCalendarAllDates(c *gin.Context) {
 	}
 
 	var minDate, maxDate *time.Time
-	s.db.Raw("SELECT MIN(im.date_taken), MAX(im.date_taken) FROM image_files f INNER JOIN image_metadata im ON im.image_file_id = f.id WHERE im.date_taken IS NOT NULL").Row().Scan(&minDate, &maxDate)
+	_ = s.db.Raw("SELECT MIN(im.date_taken), MAX(im.date_taken) FROM image_files f INNER JOIN image_metadata im ON im.image_file_id = f.id WHERE im.date_taken IS NOT NULL").Row().Scan(&minDate, &maxDate)
 
 	if minDate == nil || maxDate == nil {
 		c.JSON(http.StatusOK, dto.CalendarAllDatesResponse{

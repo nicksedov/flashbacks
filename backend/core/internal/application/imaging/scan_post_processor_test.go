@@ -72,11 +72,11 @@ func TestPostProcessor_FastScan_ReturnsDeletedInBatch(t *testing.T) {
 
 	// First scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Delete 2 files from disk
-	os.Remove(paths[0])
-	os.Remove(paths[1])
+	_ = os.Remove(paths[0])
+	_ = os.Remove(paths[1])
 
 	// Fast scan — should detect deletions
 	progressChan2 := make(chan string, 100)
@@ -100,10 +100,10 @@ func TestPostProcessor_CleanupMissingFiles_ReturnsDeletedInBatch(t *testing.T) {
 
 	// First scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Delete 1 file from disk
-	os.Remove(paths[0])
+	_ = os.Remove(paths[0])
 
 	// Cleanup — should return deleted records
 	progressChan2 := make(chan string, 100)
@@ -233,7 +233,7 @@ func TestPostProcessor_FastScan_ReturnsCreatedAndModifiedInBatch(t *testing.T) {
 
 	// First scan to populate DB
 	progressChan := make(chan string, 100)
-	scanDirectory(db, tmpDir, progressChan, 1)
+	_, _ = scanDirectory(db, tmpDir, progressChan, 1)
 
 	// Add a new file and modify existing one
 	fixtures.CreateMinimalJPEG(t, tmpDir, "new.jpg", 150, 150)

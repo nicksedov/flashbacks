@@ -393,7 +393,8 @@ func (a *Agent) buildToolList() string {
 
 	var b strings.Builder
 	for _, td := range toolDefs {
-		b.WriteString(fmt.Sprintf("- %s: %s\n", td.Name, td.Description))
+		// Writing to a strings.Builder cannot fail; a discard keeps errcheck quiet.
+		_, _ = fmt.Fprintf(&b, "- %s: %s\n", td.Name, td.Description)
 	}
 	return b.String()
 }

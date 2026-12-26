@@ -251,13 +251,15 @@ func createBackup(filePath, trashDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to open source file: %w", err)
 	}
-	defer src.Close()
+	// Read-only source handle; a close error changes no backup result.
+	defer func() { _ = src.Close() }()
 
 	dst, err := os.Create(backupPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to create backup file: %w", err)
 	}
-	defer dst.Close()
+	// Best-effort backup handle: the copy error is already reported by io.Copy.
+	defer func() { _ = dst.Close() }()
 
 	if _, err := io.Copy(dst, src); err != nil {
 		return "", fmt.Errorf("failed to copy file: %w", err)
